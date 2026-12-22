@@ -1007,6 +1007,7 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
 
   /* 재생 / 일시정지 */
   function playSafe() {
+	nativeLog("player.js : playSafe 함수 실행");
     if (bannerOpen) return; // 배너가 떠 있는 동안 자동재생 보류 — 닫기 버튼이 재생한다
     var p = video.play();
     if (p && p.catch) p.catch(function () { setClass('is-paused', true); setClass('is-loading', false); });
@@ -1490,6 +1491,12 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
   var firstPlay = true;
   video.addEventListener('playing', function () {
     setClass('is-error', false);
+	
+	if (!fsElement()) {
+		toggleFullscreen();
+    }
+	
+	
     if (!firstPlay) return;
     firstPlay = false;
     if (!sentOk) {
@@ -1930,19 +1937,292 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
 })();
 
 
+/*추가기능 시작*/
 
-/* 동영상 재생 준비 완료 */
-var videoReadySent = false;
+(function () {
+	
+    /* 중복 실행 방지 */
+    if (window.__TVWIKI_EXTRA_FEATURES__) {
+        return;
+    }
+    window.__TVWIKI_EXTRA_FEATURES__ = true;
 
-video.addEventListener('canplay', function () {
-  setClass('is-loading', false);
+    /* 기본 객체 */
+    var root = document.getElementById('tvp');
+    var video = document.getElementById('tvp-video');
+    if (!root || !video) {
+        return;
+    }
 
-  if (videoReadySent) return;
-  if (video.readyState < 3) return;
 
-  videoReadySent = true;
+	function isFullscreen() {
 
-  window.top.postMessage({
-    action: 'VIDEO_READY'
-  }, '*');
-});
+	return !!(
+		document.fullscreenElement ||
+		document.webkitFullscreenElement
+	);
+
+}	
+	
+	function nativeLog(message) {
+
+	try {
+
+		if (
+			window.NativeApp &&
+			typeof window.NativeApp.jsLog === 'function'
+		) {
+			window.NativeApp.jsLog(message);
+		}
+
+	} catch (e) {
+		/* 무시 */
+	}
+
+}	
+	
+    function postTop(message) {
+
+        try {
+
+            window.top.postMessage(message, '*');
+
+        } catch (e) {
+            /* 무시 */
+        }
+
+    }
+	
+	function isPlayKey(event) {
+
+	return (
+		event.code === 'KeyF' ||
+		event.code === 'Enter' ||
+		event.code === 'NumpadEnter' ||
+		event.code === 'Space' ||
+		event.key === 'Enter' ||
+		event.key === 'Select' ||
+		event.keyCode === 23 ||      // DPAD_CENTER
+		event.keyCode === 66 ||      // ENTER
+		event.key === 'MediaPlayPause'
+	);
+
+}
+	
+	function playPause() {
+
+	nativeLog("player.js : playPause 실행");
+	if (video.paused || video.ended) {
+	nativeLog("player.js : 현재 비디오 정지 상태, 재생 시작");
+		var p = video.play();
+		if (p && p.catch) {
+
+			p.catch(function () {});
+
+		}
+
+	} else {
+		nativeLog("player.js : 비디오 재생 상태, 정지 실행");
+		video.pause();
+
+	}
+
+}
+	
+	
+	/*전체화면 상태 변경 이벤트 시 실행되는 함수*/
+    function handleFullscreenChange() {
+
+        if (
+            !isFullscreen() &&
+            !video.paused
+        ) {
+
+            video.pause();
+
+        }
+
+    }
+	
+	/*키 입력 이벤트 등록 */
+    document.addEventListener(
+        'keydown',
+        function (event) {
+
+            /* Ctrl / Alt / Meta 조합은 건드리지 않는다. */
+            if (
+                event.ctrlKey ||
+                event.altKey ||
+                event.metaKey
+            ) {
+                return;
+            }
+
+
+            /* ----------------------------------------------------
+             * 전체화면
+             *
+             * 좌우 방향키는 Virtual Seek에서 처리
+             * ---------------------------------------------------- */
+
+            if (isFullscreen()) {
+
+				nativeLog('TVWiki Player: 키 수신');
+
+				if (isPlayKey(event)) {
+					event.preventDefault();
+					event.stopPropagation();
+					event.stopImmediatePropagation();
+
+					nativeLog('TVWiki Player: 확인/재생 키 수신');
+
+					// 전체화면 여부와 관계없이 재생/일시정지
+					playPause();
+					return;
+				}
+
+
+                if (
+                    event.code === 'ArrowLeft' ||
+                    event.key === 'ArrowLeft' ||
+                    event.keyCode === 21 ||
+                    event.code === 'ArrowRight' ||
+                    event.key === 'ArrowRight' ||
+                    event.keyCode === 22
+                ) {
+
+                    return;
+                }
+				
+				
+
+				
+
+            }
+
+
+            /* ----------------------------------------------------
+             * 비전체화면
+             *
+             * 확인키 → 재생/일시정지
+             * ---------------------------------------------------- */
+
+            if (!isFullscreen() && isPlayKey(event)) {
+
+                event.preventDefault();
+                event.stopPropagation();
+                event.stopImmediatePropagation();
+
+
+                nativeLog(
+                    'TVWiki Player: 풀스크린 아닌 상태, 확인키 수신'
+                );
+
+
+                postTop({
+                    action: 'sendWatchListAddSignToNative'
+                });
+
+
+                playPause();
+
+                return;
+
+            }
+			
+
+            /* ----------------------------------------------------
+             * 비전체화면 ↑↓
+             *
+             * 부모 iframe에 포커스 이동
+             * ---------------------------------------------------- */
+
+            if (!isFullscreen()) {
+
+                if (
+                    event.code === 'ArrowUp' ||
+                    event.code === 'ArrowDown'
+                ) {
+
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.stopImmediatePropagation();
+
+
+                    nativeLog(
+                        'TVWiki Player: 풀스크린 아닌 상태, 방향키 수신'
+                    );
+
+
+                    postTop({
+                        action: 'IFRAME_MOVE_FOCUS',
+                        direction: event.code
+                    });
+
+
+                    return;
+
+                }
+
+            }
+
+        },
+        true
+    );
+	/*전체화면 상태 변경시 실행되는 이벤트 등록*/
+    document.addEventListener(
+        'fullscreenchange',
+        handleFullscreenChange
+    );
+	/*전체화면 상태 변경시 실행되는 이벤트 등록*/
+    document.addEventListener(
+        'webkitfullscreenchange',
+        handleFullscreenChange
+    );
+	
+	/*동영상 재생 준비 완료되면 부모 프레임으로 메시지 보내기*/
+	{
+	  var video = document.getElementById('tvp-video');
+	  if (!video) {
+		nativeLog("[player.js] 비디오 재생준비 중 video 요소를 찾을 수 없음.");
+		return;
+	  }
+
+	  var videoReadySent = false;
+
+	  function onVideoReady() {
+		if (videoReadySent) return;
+		if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
+
+		videoReadySent = true;
+		nativeLog("[player.js] onVideoReady 실행");
+
+		// Android NativeApp 로그
+		try {
+		  if (window.NativeApp &&
+			  typeof window.NativeApp.jsLog === 'function') {
+			window.NativeApp.jsLog('video 재생 준비 완료');
+			nativeLog("[player.js] onVideoReady 실행, 비디오 재생 준비 완료.");
+		  }
+		} catch (e) {
+		  console.warn('[player.js] NativeApp 로그 오류', e);
+		}
+
+		// 부모 프레임에 준비 완료 알림
+		try {
+		  window.top.postMessage({
+			action: 'VIDEO_READY'
+		  }, '*');
+		} catch (e) {
+		  console.warn('[player.js] postMessage 오류', e);
+		}
+	  }
+
+	  video.addEventListener('canplay', onVideoReady);
+
+	  // 이벤트 등록 전에 이미 준비된 경우도 처리
+	  onVideoReady();
+  
+	}
+	
+})();
