@@ -27,6 +27,7 @@ const pathname = window.location.pathname;
 const pathSegments = pathname.split('/').filter(seg => seg !== '');
 const pageNumber = pathSegments.length;
 var thisEpisodeTitle = "";
+var mainUrl = "https://hoohootv3.org";
 
 function removeByClassName(className) {
 	const el = document.querySelector(className);
@@ -517,7 +518,6 @@ if (searchLayer) {
 })();
 // ==============================================================================================================
 // ==============================================================================================================
-
 
 
 //재생 페이지 진입시 비디오 영역, 재생 버튼 숨기고, 로드 완료되면 표시: TV(O)::Phone(O)::Web(X)
@@ -1070,7 +1070,7 @@ if (searchLayer) {
             card.addEventListener('click', () => {
 
                 location.href =
-                    'https://hoohootv1.org' + links[i];
+                    links[i];
 
             });
 
@@ -1693,7 +1693,7 @@ if (searchLayer) {
 
 
             const url =
-                'https://hoohootv1.org/search.php?q=' +
+                mainUrl +'/search.php?q=' +
                 encodeURIComponent(keyword);
 
 
@@ -1766,7 +1766,6 @@ if (searchLayer) {
 	const now = performance.now();
 	NativeApp.jsLog(`경과 시간: ${now.toFixed(3)} ms`);
 })();
-
 
 
 
