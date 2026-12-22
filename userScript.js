@@ -1280,6 +1280,11 @@ if (searchLayer) {
 // 특수 포커스 효과
 // TV(O) :: Phone(X) :: Web(X)
 // =============================================
+
+// =============================================
+// 특수 포커스 효과
+// TV(O) :: Phone(X) :: Web(X)
+// =============================================
 (function () {
 
     if (!isRunningOnTv) return;
@@ -1322,24 +1327,10 @@ if (searchLayer) {
 
 
     // ==============================
-    // 포커스 획득
+    // 오버레이 및 원본 복원
     // ==============================
-    document.addEventListener('focusin', (e) => {
+    function clearFocusOverlay() {
 
-        const target = e.target;
-
-
-        // body 및 .poster-card 내부 요소 제외
-        if (
-            !target ||
-            target === document.body ||
-            target.closest('.poster-card')
-        ) {
-            return;
-        }
-
-
-        // 이전 오버레이 제거
         if (focusOverlay) {
 
             focusOverlay.remove();
@@ -1348,21 +1339,54 @@ if (searchLayer) {
         }
 
 
-        // 이전 대상 복원
-        if (
-            currentTarget &&
-            currentTarget !== target
-        ) {
+        if (currentTarget) {
 
             currentTarget.style.opacity = '';
+            currentTarget = null;
 
         }
+
+    }
+
+
+    // ==============================
+    // 포커스 획득
+    // ==============================
+    document.addEventListener('focusin', (e) => {
+
+        const target = e.target;
+
+
+        // ==============================
+        // 제외 대상
+        // ==============================
+        if (
+            !target ||
+            target === document.body ||
+            target.closest('.poster-card') ||
+            target.tagName === 'IFRAME'
+        ) {
+
+            // 기존 오버레이 제거 및 원본 복원
+            clearFocusOverlay();
+
+            return;
+
+        }
+
+
+        // ==============================
+        // 이전 오버레이 제거
+        // ==============================
+        clearFocusOverlay();
 
 
         currentTarget = target;
 
 
+        // ==============================
         // 위치와 크기
+        // ==============================
         const rect =
             target.getBoundingClientRect();
 
@@ -1372,7 +1396,11 @@ if (searchLayer) {
             rect.width <= 0 ||
             rect.height <= 0
         ) {
+
+            currentTarget = null;
+
             return;
+
         }
 
 
@@ -1434,25 +1462,20 @@ if (searchLayer) {
                 left:
                     `${rect.left + window.scrollX}px`,
 
-
                 width:
                     `${rect.width}px`,
 
                 height:
                     `${rect.height}px`,
 
-
                 boxSizing:
                     'border-box',
-
 
                 background:
                     '#552E00',
 
-
                 display:
                     'flex',
-
 
                 alignItems:
                     'center',
@@ -1460,36 +1483,28 @@ if (searchLayer) {
                 justifyContent:
                     'center',
 
-
                 padding:
                     '4px 10px',
-
 
                 zIndex:
                     '2147483647',
 
-
                 pointerEvents:
                     'none',
-
 
                 fontWeight:
                     'bold',
 
-
                 outline:
                     '4px solid #FFD700',
 
-
                 outlineOffset:
                     '0',
-
 
                 boxShadow: `
                     0 0 0 400px #552E00 inset,
                     0 0 400px rgba(255, 215, 0, 1)
                 `,
-
 
                 transition: `
                     width 0.22s cubic-bezier(0.2, 0, 0.38, 0.9),
@@ -1503,27 +1518,35 @@ if (searchLayer) {
         // ==============================
         // 원본 글꼴 스타일 복사
         // ==============================
-		let cs;
+        let cs;
 
-		if (target.classList.contains('episode-item')) {
 
-			const strong = target.querySelector('strong');
+        if (target.classList.contains('episode-item')) {
 
-			if (strong) {
-				cs = window.getComputedStyle(strong);
-			} else {
-				cs = window.getComputedStyle(target);
-			}
+            const strong =
+                target.querySelector('strong');
 
-		} else {
 
-			cs = window.getComputedStyle(target);
+            if (strong) {
 
-		}
+                cs = window.getComputedStyle(strong);
 
-		focusOverlay.style.fontSize = cs.fontSize;
-		focusOverlay.style.fontFamily = cs.fontFamily;
-		focusOverlay.style.fontWeight = cs.fontWeight;
+            } else {
+
+                cs = window.getComputedStyle(target);
+
+            }
+
+        } else {
+
+            cs = window.getComputedStyle(target);
+
+        }
+
+
+        focusOverlay.style.fontSize = cs.fontSize;
+        focusOverlay.style.fontFamily = cs.fontFamily;
+        focusOverlay.style.fontWeight = cs.fontWeight;
 
 
         // ==============================
@@ -1567,25 +1590,13 @@ if (searchLayer) {
         }
 
 
-        // 원본 복원
-        target.style.opacity = '';
-
-
-        // Overlay 제거
-        if (focusOverlay) {
-
-            focusOverlay.remove();
-
-            focusOverlay = null;
-
-        }
-
-
-        currentTarget = null;
+        // 원본 복원 및 오버레이 제거
+        clearFocusOverlay();
 
     });
 
 })();
+
 // 검색창 추가
 (function () {
     'use strict';
