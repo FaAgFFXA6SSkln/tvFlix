@@ -25,34 +25,9 @@
 	
   ],
   "otherScripts": [
-    {
-      "name": "hls.min.js",
-      "version": "202608220000",
-      "url": "https://raw.githubusercontent.com/FaAgFFXA6SSkln/tvFlix/refs/heads/main/hls.min.js"
-    },
-    {
-      "name": "p2p-media-loader-core.es.min.js",
-      "version": "202608220000",
-      "url": "https://raw.githubusercontent.com/FaAgFFXA6SSkln/tvFlix/refs/heads/main/p2p-media-loader-core.es.min.js"
-    },
-    {
-      "name": "vidstack.js",
-      "version": "202608220000",
-      "url": "https://github.com/FaAgFFXA6SSkln/tvFlix/raw/refs/heads/main/vidstack.js"
-    },
-    {
-      "name": "video.min.js",
-      "version": "202608220000",
-      "url": "https://github.com/FaAgFFXA6SSkln/tvFlix/raw/refs/heads/main/video.min.js"
-    },
-    {
-      "name": "artplayer.js",
-      "version": "202607050008",
-      "url": "https://raw.githubusercontent.com/FaAgFFXA6SSkln/tvFlix/refs/heads/main/artplayer.js"
-    },
 	{
       "name": "player.js",
-      "version": "202609250000",
+      "version": "2026012210000",
       "url": "https://raw.githubusercontent.com/FaAgFFXA6SSkln/tvFlix/refs/heads/main/player.js"
     }
 	
