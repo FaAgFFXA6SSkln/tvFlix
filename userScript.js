@@ -522,7 +522,7 @@ if (searchLayer) {
 
 //재생 페이지 진입시 비디오 영역, 재생 버튼 숨기고, 로드 완료되면 표시: TV(O)::Phone(O)::Web(X)
 (function() {
-	if (isWebBrowser) return;//일반 웹브라우저에서는 숨기지 않음
+	if (!isRunningOnTv) return;//TV가 아니면 숨기지 않음
 	if (pageNumber < 2) return;//재생페이지가 아니면 숨기지 않음
 	
 	//재생 버튼 탈출 시 포커스 효과를 제거하는 함수
@@ -1773,6 +1773,3 @@ if (searchLayer) {
 	const now = performance.now();
 	NativeApp.jsLog(`경과 시간: ${now.toFixed(3)} ms`);
 })();
-
-
-
