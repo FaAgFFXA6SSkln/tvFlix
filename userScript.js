@@ -80,7 +80,7 @@ function hideById(id) {
 // ==============================================================================================================
 // ==============================================================================================================
 
-console.log("UserSciprt Process : 4");
+
 
 // ==============================================================================================================
 // 5. 네이티브 인터랙션
@@ -817,12 +817,19 @@ if (searchLayer) {
 
 	//Post Message 수신 받기
 	window.addEventListener('message', (event) => {
-		//재생 버튼 표시하고 오버레이 지우기
+		// 비디오 재생 준비 되었다면
 		if (event.data?.action === "VIDEO_READY") {			
+		
+			//로딩중 오버레이 지우기
 			const playButton = document.getElementById('playButton');
 			playButton.style.display = 'flex';
 			const overlay = document.getElementById('userscript-loading-overlay');
-			if (overlay) overlay.remove();			
+			if (overlay) overlay.remove();
+			
+			//버튼에 포커스 효과 부여하기
+			playButton.dispatchEvent(new FocusEvent('focusin', {bubbles: true})
+);
+			
 			//clearInterval(interval);
 		}
 		
@@ -1274,17 +1281,7 @@ if (searchLayer) {
     }
 
 })();
-
-
-// =============================================
 // 특수 포커스 효과
-// TV(O) :: Phone(X) :: Web(X)
-// =============================================
-
-// =============================================
-// 특수 포커스 효과
-// TV(O) :: Phone(X) :: Web(X)
-// =============================================
 (function () {
 
     if (!isRunningOnTv) return;
@@ -1596,7 +1593,6 @@ if (searchLayer) {
     });
 
 })();
-
 // 검색창 추가
 (function () {
     'use strict';
