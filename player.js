@@ -1007,7 +1007,7 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
 
   /* 재생 / 일시정지 */
   function playSafe() {
-	nativeLog("player.js : playSafe 함수 실행");
+	NativeApp.jsLog("player.js : playSafe 함수 실행");
     if (bannerOpen) return; // 배너가 떠 있는 동안 자동재생 보류 — 닫기 버튼이 재생한다
     var p = video.play();
     if (p && p.catch) p.catch(function () { setClass('is-paused', true); setClass('is-loading', false); });
