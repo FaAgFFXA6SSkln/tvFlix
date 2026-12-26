@@ -1672,7 +1672,6 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
     var instance = hls;
     hls.on(HlsLib.Events.MANIFEST_PARSED, function () {
       if (hls !== instance) return;
-      playSafe();
     });
     hls.on(HlsLib.Events.LEVEL_LOADED, function (ev, data) {
       if (hls !== instance || !data || !data.details) return;
@@ -1811,7 +1810,9 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
         });
       }
       video.load();
-      playSafe();
+	  NativeApp.jsLog("자동 재생 없이 영상 로드 완료");
+	  // 영상 소스만 로드하고 재생은 사용자가 직접 시작하도록 한다.
+      //playSafe();
     };
     if (!nativeErrorBound) {
       nativeErrorBound = true;
@@ -1902,13 +1903,20 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
       btn.disabled = false;
       btn.innerHTML = '닫고 재생 ' + ICON.play;
     }
-    function close() {
-      if (!bannerOpen) return;
-      clearInterval(timer);
-      bannerOpen = false;
-      if (box.parentNode) box.parentNode.removeChild(box);
-      playSafe();
-    }
+	function close(shouldPlay) {
+		if (!bannerOpen) return;
+
+		clearInterval(timer);
+		bannerOpen = false;
+
+		if (box.parentNode) {
+			box.parentNode.removeChild(box);
+		}
+
+		if (shouldPlay) {
+			playSafe();
+		}
+	}
     // 배너 위 클릭·더블클릭이 플레이어 재생 토글/전체화면으로 새지 않게 막는다
     ['click', 'dblclick', 'pointerdown', 'touchstart'].forEach(function (type) {
       box.addEventListener(type, function (e) { e.stopPropagation(); }, { passive: true });
@@ -1916,9 +1924,9 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
     btn.addEventListener('click', function () { if (!btn.disabled) close(); });
     // 이미지가 안 뜨면 재생을 막지 않고, 다음 접속에 다시 보여준다
     box.querySelector('.tvp-ad-img').addEventListener('error', function () {
-      store(BANNER_KEY, null);
-      close();
-    });
+		store(BANNER_KEY, null);
+		close(false);
+	});
     tick();
     timer = setInterval(tick, 1000);
     root.appendChild(box);
@@ -2067,14 +2075,12 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
 
             if (isFullscreen()) {
 
-				nativeLog('TVWiki Player: 키 수신');
-
 				if (isPlayKey(event)) {
 					event.preventDefault();
 					event.stopPropagation();
 					event.stopImmediatePropagation();
 
-					nativeLog('TVWiki Player: 확인/재생 키 수신');
+					nativeLog('[player.js] 전체화면에서 확인/재생 키 수신');
 
 					// 전체화면 여부와 관계없이 재생/일시정지
 					playPause();
@@ -2114,9 +2120,7 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
                 event.stopImmediatePropagation();
 
 
-                nativeLog(
-                    'TVWiki Player: 풀스크린 아닌 상태, 확인키 수신'
-                );
+                nativeLog('[player.js]전체화면 아닌 상태에서 확인/재생 키 수신');
 
 
                 postTop({
@@ -2149,9 +2153,7 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
                     event.stopImmediatePropagation();
 
 
-                    nativeLog(
-                        'TVWiki Player: 풀스크린 아닌 상태, 방향키 수신'
-                    );
+                    nativeLog('[player.js]풀스크린 아닌 상태에서 상하 이동 키 수신');
 
 
                     postTop({
@@ -2195,14 +2197,11 @@ var SUB_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.
 		if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
 
 		videoReadySent = true;
-		nativeLog("[player.js] onVideoReady 실행");
 
 		// Android NativeApp 로그
 		try {
-		  if (window.NativeApp &&
-			  typeof window.NativeApp.jsLog === 'function') {
-			window.NativeApp.jsLog('video 재생 준비 완료');
-			nativeLog("[player.js] onVideoReady 실행, 비디오 재생 준비 완료.");
+		  if (window.NativeApp &&typeof window.NativeApp.jsLog === 'function') {
+			nativeLog("[player.js]onVideoReady 실행, 비디오 재생 준비 완료.");
 		  }
 		} catch (e) {
 		  console.warn('[player.js] NativeApp 로그 오류', e);
