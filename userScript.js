@@ -74,6 +74,48 @@ function hideById(id) {
 	}	  
   }
 
+
+	//광고 제거
+	
+    const selectors = [
+        "#siteHeader",
+        "#sideMenu",
+        ".site-banner-strip",
+        ".site-footer",
+        ".video-banner-area",
+        ".watch-actions",
+        ".filter-bar",
+        ".watch-meta",
+        ".watch-block:nth-of-type(3)",
+        ".watch-block-head",
+        ".watch-detail-list",
+        ".rail-section.related-section",
+        "#catalog-head",
+        ".watch-backdrop",
+        ".genre-tags",
+        ".catalog-head",
+        ".poster-info > span"
+    ];
+
+    function removeElements() {
+        selectors.forEach(selector => {
+            document.querySelectorAll(selector).forEach(element => {
+                element.remove();
+            });
+        });
+    }
+
+    // 최초 실행
+    removeElements();
+
+    // 동적으로 추가되는 요소도 감시
+    const observer = new MutationObserver(removeElements);
+
+    observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true
+    });
+
 })();
 // ==============================================================================================================
 // ==============================================================================================================
