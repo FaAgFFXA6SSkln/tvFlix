@@ -1,35 +1,37 @@
 {
   "streamingHomeUrl": "https://hoohootv3.org",
-  "mainScriptVersion": "202612210004",
+  "mainScriptVersion": "202612260000",
   "mainScriptUrl": "https://raw.githubusercontent.com/FaAgFFXA6SSkln/tvFlix/refs/heads/main/userScript.js",
   "avoidUrl": "https://tvwiki.store/",
   "mainSiteDomain": "space",
   "removeSelectors": [
-	"#siteHeader",
-	"#sideMenu",
-	".site-banner-strip",
-	".site-footer",
-	".video-banner-area",
-	".watch-actions",
-	".watch-meta",
-	".watch-block:eq(2)",
-	".watch-block-head",
-	".watch-detail-list",
-	".rail-section.related-section",
-	"#catalog-head",
-	".watch-backdrop",
-	".genre-tags",
-	".catalog-head",
-	"body[data-active-type='home']"
-	
-	
+    "#siteHeader",
+    "#sideMenu",
+    ".site-banner-strip",
+    ".site-footer",
+    ".video-banner-area",
+    ".watch-actions",
+    ".filter-bar",
+    ".watch-meta",
+    ".watch-block:eq(2)",
+    ".watch-block-head",
+    ".watch-detail-list",
+    ".rail-section.related-section",
+    "#catalog-head",
+    ".watch-backdrop",
+    ".genre-tags",
+    ".catalog-head",
+    "body[data-active-type='home']",
+    ".poster-info > span"
   ],
   "otherScripts": [
-	{
+
+
+    {
       "name": "player.js",
-      "version": "2026012250000",
+      "version": "202612260000",
       "url": "https://raw.githubusercontent.com/FaAgFFXA6SSkln/tvFlix/refs/heads/main/player.js"
     }
-	
+
   ]
 }
