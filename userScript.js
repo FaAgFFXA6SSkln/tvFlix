@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name        tvFlixUserScirpt
-// @include     /^https?:\/\/[^/]*(tvwiki|tvmon)[^/]*\/.*$/
+// @include     /^https?:\/\/[^/]*(tvwiki|tvmon||hoohootv)[^/]*\/.*$/
 // @grant        GM_xmlhttpRequest
 // ==/UserScript==
 //
@@ -28,6 +28,7 @@ const pathSegments = pathname.split('/').filter(seg => seg !== '');
 const pageNumber = pathSegments.length;
 var thisEpisodeTitle = "";
 var mainUrl = "https://hoohootv3.org";
+const TMDB_API_KEY = '8c0ffa89de81017aeee4dba11012b5d6';
 
 function removeByClassName(className) {
 	const el = document.querySelector(className);
@@ -75,15 +76,10 @@ function hideById(id) {
 
 })();
 // ==============================================================================================================
-// 
-
-// ==============================================================================================================
 // ==============================================================================================================
 
-
-
 // ==============================================================================================================
-// 5. 네이티브 인터랙션
+// 네이티브 인터랙션
 // ==============================================================================================================
 //네이티브 호출 함수
 (function() {
@@ -203,324 +199,1350 @@ if (searchLayer) {
     // ---------------------------------------------------------
     return s.trim();
 }
-  window.sendWatchListAddSignToNative = function() {
-      //링크 추출
-      const videoLink = window.location.href
-      if (typeof NativeApp !== 'undefined') NativeApp.receiveVideoTitleLinkImage(thisEpisodeTitle, videoLink, videoThumbUrl);
-  }
+window.sendWatchListAddSignToNative = async function() {
+
+    // ==========================================
+    // 기본 정보
+    // ==========================================
+
+    const videoLink = window.location.href;
+
+    const backdropImgTitle = thisEpisodeTitle
+        .replace(/\s*시즌\s*\d+\s*/g, '')
+        .replace(/\s*\d+\s*화\s*/g, '')
+        .replace(/\s*\((?:무자막|자막)\)/g, '')
+        .trim();
+
+    NativeApp?.jsLog?.("[Userscript.js] 비디오 제목: " + thisEpisodeTitle);
+    NativeApp?.jsLog?.("[Userscript.js] 백드롭 검색 제목: " + backdropImgTitle);
+
+
+    // ==========================================
+    // TMDB 설정
+    // ==========================================
+    const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w300';
+
+
+    // ==========================================
+    // TMDB 백드롭 검색
+    // ==========================================
+
+    async function getBackdropImage() {
+
+        try {
+
+            // 제목으로 검색
+            const searchUrl =
+                `https://api.themoviedb.org/3/search/multi?api_key=${TMDB_API_KEY}` +
+                `&language=ko-KR&query=${encodeURIComponent(backdropImgTitle)}`;
+
+            const searchResponse = await fetch(searchUrl);
+            const searchData = await searchResponse.json();
+
+            // 검색 결과 중 백드롭 이미지가 있는 작품 선택
+            const matchedItem = searchData.results?.find(item =>
+                item.backdrop_path
+            );
+
+            if (matchedItem) {
+                return TMDB_IMAGE_BASE + matchedItem.backdrop_path;
+            }
+
+            NativeApp?.jsLog?.("[Userscript.js] 검색 결과에 백드롭 이미지 없음");
+
+
+            // ==========================================
+            // 대체 이미지: 인기 콘텐츠 백드롭
+            // ==========================================
+
+            const fallbackUrl =
+                `https://api.themoviedb.org/3/trending/all/week?api_key=${TMDB_API_KEY}`;
+
+            const fallbackResponse = await fetch(fallbackUrl);
+            const fallbackData = await fallbackResponse.json();
+
+            const fallbackItems = fallbackData.results?.filter(item =>
+                item.backdrop_path
+            );
+
+            if (fallbackItems?.length) {
+
+                const randomItem = fallbackItems[
+                    Math.floor(Math.random() * fallbackItems.length)
+                ];
+
+                NativeApp?.jsLog?.("[Userscript.js] 대체 백드롭 이미지 사용");
+
+                return TMDB_IMAGE_BASE + randomItem.backdrop_path;
+            }
+
+        } catch (error) {
+
+            NativeApp?.jsLog?.("[Userscript.js] TMDB 이미지 검색 오류: " + error);
+
+        }
+
+        // TMDB 검색 실패 시 기존 썸네일 사용
+        return videoThumbUrl || '';
+    }
+
+
+    // ==========================================
+    // 이미지 검색 후 Native 전달
+    // ==========================================
+
+    const backdropImageUrl = await getBackdropImage();
+
+    NativeApp?.jsLog?.("[Userscript.js] 최종 백드롭 URL: " + backdropImageUrl);
+
+    if (typeof NativeApp !== 'undefined') {
+        NativeApp.receiveVideoTitleLinkImage(
+            thisEpisodeTitle,
+            videoLink,
+            backdropImageUrl
+        );
+    }
+
+};
 })();
 // ==============================================================================================================
 // ==============================================================================================================
 
+// ==========================================
+// 페이지 디자인
+//// 전역 페이지
+//////검색기능TMDB 자동완성 기능
 
-// ==============================================================================================================
-// 8. 검색어 자동완성 기능: TMDB(The Move Database) Api 적용
-// ==============================================================================================================
-//네이티브
-(function() {
+(function () {
+    'use strict';
 
-	// 웹뷰 여부에 따라 스킵
-	if (isWebBrowser) return;
-/*
-	//G보드 기본 자동완성 기능 막기
-	const input = document.getElementById('sch_stx');
-	input.setAttribute('autocomplete', 'off');
-	input.setAttribute('autocorrect', 'off');
-	input.setAttribute('autocapitalize', 'off');
-	input.setAttribute('spellcheck', 'false');
-	input.removeAttribute('value');
+    let autocompleteItems = [];
+    let autocompleteIndex = -1;
+    let autocompleteTimer = null;
+    let lastSearchQuery = '';
 
-    const searchWrap = document.querySelector('.search_wrap');
+    // ============================================
+    // Kotlin에서 호출
+    // ============================================
 
-    if (!input || !searchWrap) return;
+    window.openSearch = function () {
 
-    // --- container 생성 ---
-    const container = document.createElement('div');
-    container.id = 'autocomplete_parent';
-    container.style.position = 'fixed';
-    container.style.background = '#000';
-    container.style.border = '1px solid #ccc';
-    container.style.maxHeight = '250px';
-    container.style.overflowY = 'auto';
-    container.style.zIndex = '999999';
-    container.style.display = 'block';       // 반드시 block
-    container.style.visibility = 'hidden';   // 초기 숨김
-    container.style.fontSize = '14px';
-    container.style.boxSizing = 'border-box';
-    container.style.padding = '0';
-    container.style.color = '#fff';
-    container.style.pointerEvents = 'auto';  // 자식 포커스 가능
-    document.body.appendChild(container);
-
-    // --- CSS 클래스 ---
-    const style = document.createElement('style');
-    style.textContent = `
-        .autocomplete-item {
-            color: #fff;
-            background: #000;
-            padding: 8px 10px;
-            cursor: pointer;
-            border-bottom: 1px solid #333;
-        }
-        .autocomplete-item-focused {
-            outline: 4px solid #FFD700 !important;
-            outline-offset: 0px !important;
-            background-color: #552E00 !important;
-            box-shadow:
-                0 0 0 400px #552E00 inset,
-                0 0 400px rgba(255, 215, 0, 1) !important;
-            transition: outline-color 0.2s, box-shadow 0.2s;
-            color: #fff;
-        }
-    `;
-    document.head.appendChild(style);
-
-    let suggestions = [];
-    let currentIndex = -1;
-
-    function updatePosition() {
-        const rect = input.getBoundingClientRect();
-        container.style.left = rect.left + 'px';
-        container.style.top = rect.bottom + 'px';
-        container.style.width = rect.width + 'px';
-    }
-
-    setTimeout(updatePosition, 300);
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition);
-
-    // --- TMDB 데이터 수신 (네이티브 앱) ---
-    function fetchTMDB(query) {
-        if (!query) {
-            container.style.visibility = 'hidden';
+        // 이미 검색창이 열려 있으면 input에 포커스
+        if (document.getElementById('userscript-search')) {
+            document.getElementById('userscript-search-input')?.focus();
             return;
         }
-        if (window.NativeApp && typeof window.NativeApp.searchTmdb === 'function') {
-            window.NativeApp.searchTmdb(query);
-        }
-    }
 
-    window.receiveTmdbData = function(jsonString) {
-        try {
-            const data = JSON.parse(jsonString);
-            suggestions = (data.results || [])
-                .filter(item => item.media_type === 'movie' || item.media_type === 'tv')
-                .slice(0, 10);
-            renderSuggestions();
-        } catch (e) {
-            console.error("JSON 파싱 에러:", e);
+        // ============================================
+        // 이전 검색창 잔여 데이터 및 요소 초기화
+        // ============================================
+
+        clearTimeout(autocompleteTimer);
+
+        autocompleteTimer = null;
+        autocompleteItems = [];
+        autocompleteIndex = -1;
+        lastSearchQuery = '';
+
+        document.getElementById('userscript-autocomplete')?.remove();
+        document.getElementById('userscript-search-style')?.remove();
+
+        // ============================================
+        // CSS
+        // ============================================
+
+        const style = document.createElement('style');
+        style.id = 'userscript-search-style';
+
+        style.textContent = `
+            #userscript-search {
+                position: fixed;
+                top: 20px;
+                left: 50%;
+                transform: translateX(-50%);
+
+                display: flex;
+                align-items: center;
+                gap: 10px;
+
+                width: max-content;
+                max-width: calc(100vw - 24px);
+                box-sizing: border-box;
+
+                padding: 20px;
+
+                background: #222;
+                border: 2px solid #555;
+                border-radius: 10px;
+
+                z-index: 999999;
+            }
+
+            #userscript-search-input {
+                width: 500px;
+                max-width: calc(100vw - 145px);
+                min-width: 0;
+                flex: 1;
+
+                height: 60px;
+
+                padding: 0 15px;
+                box-sizing: border-box;
+
+                border: none;
+                border-radius: 5px;
+
+                background: #222 !important;
+                color: #fff !important;
+
+                font-size: 26px;
+                outline: none;
+
+                caret-color: #fff;
+            }
+
+            #userscript-search-input::placeholder {
+                color: #fff !important;
+                opacity: 0.6;
+            }
+
+            #userscript-search-input:focus {
+                outline: 3px solid #FFD700;
+            }
+
+            #userscript-voice-button {
+                width: 65px;
+                min-width: 65px;
+                height: 60px;
+                flex-shrink: 0;
+
+                border: 2px solid #666;
+                border-radius: 5px;
+
+                background: #333;
+                color: white;
+
+                font-size: 30px;
+                cursor: pointer;
+            }
+
+            #userscript-voice-button:focus {
+                outline: 3px solid #FFD700;
+            }
+
+            /* 자동완성 목록 */
+            #userscript-autocomplete {
+                position: fixed;
+                display: none;
+
+                max-height: 250px;
+                overflow-y: auto;
+
+                background: #111;
+                border: 1px solid #555;
+                border-radius: 5px;
+
+                z-index: 1000000;
+                box-sizing: border-box;
+                color: #fff;
+            }
+
+            .tmdb-autocomplete-item {
+                min-height: 48px;
+                padding: 10px 15px;
+                box-sizing: border-box;
+
+                display: flex;
+                align-items: center;
+
+                background: #111;
+                color: #fff;
+
+                font-size: 20px;
+                border-bottom: 1px solid #333;
+            }
+
+            .tmdb-autocomplete-item.selected {
+                outline: 3px solid #FFD700;
+                outline-offset: -3px;
+                background: #552E00;
+                color: #fff;
+            }
+        `;
+
+        document.head.appendChild(style);
+
+        // ============================================
+        // 검색창 생성
+        // ============================================
+
+        const searchBox = document.createElement('div');
+        searchBox.id = 'userscript-search';
+
+        searchBox.innerHTML = `
+            <input
+                id="userscript-search-input"
+                type="text"
+                placeholder="검색어를 입력하세요"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+            >
+
+            <button
+                id="userscript-voice-button"
+                type="button"
+                tabindex="0"
+                aria-label="음성 검색"
+            >🎤</button>
+        `;
+
+        document.body.appendChild(searchBox);
+
+        const input = document.getElementById(
+            'userscript-search-input'
+        );
+
+        const voiceButton = document.getElementById(
+            'userscript-voice-button'
+        );
+
+        // ============================================
+        // 자동완성 목록 생성
+        // ============================================
+
+        const autocomplete = document.createElement('div');
+        autocomplete.id = 'userscript-autocomplete';
+
+        document.body.appendChild(autocomplete);
+
+        // ============================================
+        // 검색창 제거 감지
+        // ============================================
+
+        const searchObserver = new MutationObserver(() => {
+
+            if (!document.getElementById('userscript-search')) {
+
+                clearTimeout(autocompleteTimer);
+
+                autocompleteTimer = null;
+                autocompleteItems = [];
+                autocompleteIndex = -1;
+                lastSearchQuery = '';
+
+                autocomplete.remove();
+                style.remove();
+
+                searchObserver.disconnect();
+            }
+        });
+
+        searchObserver.observe(document.body, {
+            childList: true,
+            subtree: true
+        });
+
+        // ============================================
+        // 자동완성 위치
+        // ============================================
+
+        function updateAutocompletePosition() {
+            const rect = input.getBoundingClientRect();
+
+            autocomplete.style.left = rect.left + 'px';
+            autocomplete.style.top = (rect.bottom + 8) + 'px';
+            autocomplete.style.width = rect.width + 'px';
         }
+
+        // ============================================
+        // 자동완성 숨기기
+        // ============================================
+
+        function hideAutocomplete() {
+            autocomplete.style.display = 'none';
+            autocomplete.innerHTML = '';
+
+            autocompleteItems = [];
+            autocompleteIndex = -1;
+        }
+
+        // ============================================
+        // 검색
+        // ============================================
+
+        function search(keyword = input.value.trim()) {
+
+            if (!keyword) {
+                input.focus();
+                return;
+            }
+
+            const url =
+                mainUrl + '/search.php?q=' +
+                encodeURIComponent(keyword);
+
+            location.href = url;
+        }
+
+        // ============================================
+        // TMDB 검색 요청
+        // ============================================
+
+        function fetchTMDB(query) {
+
+            if (!query) {
+                hideAutocomplete();
+                return;
+            }
+
+            if (
+                typeof NativeApp !== 'undefined' &&
+                typeof NativeApp.searchTmdb === 'function'
+            ) {
+                lastSearchQuery = query;
+                NativeApp.searchTmdb(query);
+            }
+        }
+
+        // ============================================
+        // TMDB 결과 수신
+        // ============================================
+
+        window.receiveTmdbData = function (jsonString) {
+
+            try {
+
+                // 검색창이 닫힌 상태라면 무시
+                if (!document.getElementById('userscript-search')) {
+                    return;
+                }
+
+                // 오래된 검색 결과 무시
+                if (input.value.trim() !== lastSearchQuery) {
+                    return;
+                }
+
+                const data = typeof jsonString === 'string'
+                    ? JSON.parse(jsonString)
+                    : jsonString;
+
+                autocompleteItems = (data.results || [])
+                    .filter(item =>
+                        (item.media_type === 'movie' ||
+                         item.media_type === 'tv') &&
+                        (item.title || item.name)
+                    )
+                    .slice(0, 10);
+
+                renderAutocomplete();
+
+            } catch (error) {
+
+                NativeApp?.jsLog?.(
+                    '[TMDB 자동완성] 오류: ' + error
+                );
+
+            }
+        };
+
+        // ============================================
+        // 자동완성 렌더링
+        // ============================================
+
+        function renderAutocomplete() {
+
+            autocomplete.innerHTML = '';
+            autocompleteIndex = -1;
+
+            if (!autocompleteItems.length) {
+                hideAutocomplete();
+                return;
+            }
+
+            autocompleteItems.forEach((item, index) => {
+
+                const row = document.createElement('div');
+
+                row.className = 'tmdb-autocomplete-item';
+                row.textContent = item.title || item.name;
+
+                row.addEventListener('mouseenter', () => {
+                    highlightAutocomplete(index);
+                });
+
+                row.addEventListener('click', () => {
+                    selectAutocomplete(index);
+                });
+
+                autocomplete.appendChild(row);
+            });
+
+            updateAutocompletePosition();
+            autocomplete.style.display = 'block';
+        }
+
+        // ============================================
+        // 선택 효과 (실제 포커스 이동 없음)
+        // ============================================
+
+        function highlightAutocomplete(index) {
+
+            [...autocomplete.children].forEach((item, i) => {
+                item.classList.toggle('selected', i === index);
+            });
+
+            autocompleteIndex = index;
+
+            autocomplete.children[index]?.scrollIntoView({
+                block: 'nearest'
+            });
+        }
+
+        // ============================================
+        // 자동완성 선택
+        // ============================================
+
+        function selectAutocomplete(index) {
+
+            const item = autocompleteItems[index];
+
+            if (!item) return;
+
+            const title = item.title || item.name;
+
+            input.value = title;
+
+            hideAutocomplete();
+
+            search(title);
+        }
+
+        // ============================================
+        // 음성 검색
+        // ============================================
+
+        voiceButton.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (
+                typeof NativeApp !== 'undefined' &&
+                typeof NativeApp.startVoiceSearch === 'function'
+            ) {
+                NativeApp.startVoiceSearch();
+            } else {
+                NativeApp?.jsLog?.(
+                    '음성 검색 기능을 찾을 수 없습니다.'
+                );
+            }
+        });
+
+        // ============================================
+        // 입력값 변경 및 TMDB 자동완성
+        // ============================================
+
+        input.addEventListener('input', () => {
+
+            if (
+                typeof NativeApp !== 'undefined' &&
+                NativeApp.jsLog
+            ) {
+                NativeApp.jsLog(
+                    '검색 입력값: ' + input.value
+                );
+            }
+
+            clearTimeout(autocompleteTimer);
+
+            const query = input.value.trim();
+
+            if (!query) {
+                lastSearchQuery = '';
+                hideAutocomplete();
+                return;
+            }
+
+            // 이전 결과가 새 검색어에 표시되지 않도록 초기화
+            hideAutocomplete();
+
+            autocompleteTimer = setTimeout(() => {
+                fetchTMDB(query);
+            }, 300);
+        });
+
+        // ============================================
+        // DPAD 이동 및 검색 실행
+        // ============================================
+
+        input.addEventListener('keydown', (e) => {
+
+            const isDown =
+                e.key === 'ArrowDown' || e.keyCode === 20;
+
+            const isUp =
+                e.key === 'ArrowUp' || e.keyCode === 19;
+
+            const isRight =
+                e.key === 'ArrowRight' || e.keyCode === 22;
+
+            const isSearchKey =
+                e.key === 'Enter' ||
+                e.code === 'Enter' ||
+                e.code === 'NumpadEnter' ||
+                e.key === 'Select' ||
+                e.keyCode === 23 ||
+                e.keyCode === 66;
+
+            // 아래 방향키 → 자동완성 다음 항목
+            if (isDown && autocomplete.style.display === 'block') {
+
+                e.preventDefault();
+                e.stopPropagation();
+
+                highlightAutocomplete(
+                    autocompleteIndex < autocompleteItems.length - 1
+                        ? autocompleteIndex + 1
+                        : 0
+                );
+
+                return;
+            }
+
+            // 위 방향키 → 자동완성 이전 항목
+            if (isUp && autocomplete.style.display === 'block') {
+
+                e.preventDefault();
+                e.stopPropagation();
+
+                highlightAutocomplete(
+                    autocompleteIndex > 0
+                        ? autocompleteIndex - 1
+                        : autocompleteItems.length - 1
+                );
+
+                return;
+            }
+
+            // 오른쪽 방향키 → 마이크 버튼
+            if (isRight) {
+
+                e.preventDefault();
+                e.stopPropagation();
+
+                voiceButton.focus();
+                return;
+            }
+
+            // Enter → 선택 항목 또는 일반 검색
+            if (isSearchKey) {
+
+                e.preventDefault();
+                e.stopPropagation();
+
+                if (
+                    autocomplete.style.display === 'block' &&
+                    autocompleteIndex >= 0
+                ) {
+                    selectAutocomplete(autocompleteIndex);
+                } else {
+                    search();
+                }
+            }
+        });
+
+        // ============================================
+        // 마이크 버튼 키 입력
+        // ============================================
+
+        voiceButton.addEventListener('keydown', (e) => {
+
+            // 왼쪽 방향키 → 입력창
+            if (
+                e.key === 'ArrowLeft' ||
+                e.keyCode === 21
+            ) {
+                e.preventDefault();
+                e.stopPropagation();
+
+                input.focus();
+                return;
+            }
+
+            // CENTER / ENTER → 음성 검색
+            if (
+                e.key === 'Enter' ||
+                e.keyCode === 23 ||
+                e.keyCode === 66
+            ) {
+                e.preventDefault();
+                e.stopPropagation();
+
+                voiceButton.click();
+            }
+        });
+
+        // ============================================
+        // 검색창 외부 클릭 시 자동완성 닫기
+        // ============================================
+
+        document.addEventListener('mousedown', (e) => {
+
+            if (
+                !autocomplete.contains(e.target) &&
+                e.target !== input
+            ) {
+                hideAutocomplete();
+            }
+        });
+
+        // ============================================
+        // 검색창이 열리면 포커스
+        // ============================================
+
+        requestAnimationFrame(() => {
+
+            updateAutocompletePosition();
+
+            if (voiceButton) {
+                voiceButton.focus();
+            } else {
+                input.focus();
+            }
+        });
     };
 
-    // --- 렌더링 ---
-    function renderSuggestions() {
-        container.innerHTML = '';
-        currentIndex = -1;
+    // ============================================
+    // Kotlin에서 음성인식 결과 수신
+    // ============================================
 
-        if (!suggestions.length) {
-            container.style.visibility = 'hidden';
-            return;
+    window.onVoiceRecognized = function (text) {
+
+        if (!text || !text.trim()) return;
+
+        const input = document.getElementById(
+            'userscript-search-input'
+        );
+
+        const keyword = text.trim();
+
+        if (input) {
+            input.value = keyword;
         }
 
-        suggestions.forEach((item, idx) => {
-            const row = document.createElement('div');
-            row.textContent = item.title || item.name;
-            row.tabIndex = 0;
-            row.classList.add('autocomplete-item');
+        const url =
+            mainUrl + '/search.php?q=' +
+            encodeURIComponent(keyword);
 
-            row.addEventListener('mouseenter', () => highlight(idx));
-            row.addEventListener('mouseleave', () => unhighlight(idx));
-            row.addEventListener('click', () => {
-              input.value = item.title || item.name;
-              container.style.visibility = 'hidden';
-              const form = input.closest('form');
-              if (form) form.submit();
-              });
+        location.href = url;
+    };
 
-            container.appendChild(row);
-        });
+})();
 
-        updatePosition();
-        container.style.visibility = 'visible';
-    }
+//// 메인 페이지 : Netflix 스타일 카드 디자인
+(function () {
+    'use strict';
+    if (pageNumber !== 0) return;
 
-    function highlight(idx) {
-        [...container.children].forEach((row, i) => {
-            row.classList.toggle('autocomplete-item-focused', i === idx);
-        });
-        currentIndex = idx;
-    }
+	const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w780';
 
-    function unhighlight(idx) {
-        if (container.children[idx]) {
-            container.children[idx].classList.remove('autocomplete-item-focused');
+    const links = [
+        '/browse/kor_movie',
+        '/browse/drama',
+        '/browse/ent',
+        '/browse/sisa',
+        '/browse/movie',
+        '/browse/world',
+        '/browse/ott_ent',
+        '/browse/animation'
+    ];
+
+    const names = [
+        '영화',
+        '드라마',
+        '예능',
+        '시사',
+        '외국 영화',
+        '외국 드라마',
+        '외국 예능/시사',
+        '애니메이션'
+    ];
+
+    const marks = [
+        'MOVIE',
+        'DRAMA',
+        'SHOW',
+        'NEWS',
+        'CINEMA',
+        'SERIES',
+        'LIVE',
+        'ANIME'
+    ];
+
+    // 기존 레이아웃 제거
+    document.getElementById('body_wrap')?.remove();
+    document.querySelector('.tv-container')?.remove();
+
+    // 기존 스타일 제거
+    document.getElementById('main-card-style')?.remove();
+
+    const style = document.createElement('style');
+    style.id = 'main-card-style';
+
+    style.textContent = `
+        html,
+        body {
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            overflow: hidden !important;
+            background: #000000 !important;
         }
-    }
 
-    // --- 키보드 이벤트 ---
-    let debounceTimer;
-    input.addEventListener('keyup', e => {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => fetchTMDB(input.value), 300);
-    });
+        .tv-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
 
-    // --- 외부 클릭 시 닫기 ---
-    document.addEventListener('mousedown', e => {
-        if (!container.contains(e.target) && e.target !== input) {
-            container.style.visibility = 'hidden';
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            background: #000000;
+            z-index: 999999;
         }
-    });
+
+        .tv-grid {
+            display: grid;
+
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+
+            gap: 16px;
+
+            width: 92%;
+            max-width: 1600px;
+            height: 70%;
+        }
+
+        @media (orientation: portrait) {
+            .tv-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: repeat(4, minmax(0, 1fr));
+
+                width: 90%;
+                height: 85%;
+            }
+        }
+
+        /* =====================================
+           카드 기본 디자인
+        ===================================== */
+
+        .tv-card {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+
+            min-width: 0;
+            min-height: 0;
+
+            border-radius: 10px;
+
+            display: flex;
+            align-items: flex-end;
+
+            padding: 24px;
+            box-sizing: border-box;
+
+            color: #fff;
+            cursor: pointer;
+            user-select: none;
+
+            outline: none;
+
+            transform: translateZ(0);
+
+            transition:
+                transform 0.12s ease,
+                background-color 0.12s ease;
+
+            will-change: transform;
+        }
+
+        /* 배경 장식 */
+        .tv-card::before {
+            content: attr(data-mark);
+
+            position: absolute;
+            z-index: -1;
+
+            right: -12px;
+            top: 50%;
+
+            transform: translateY(-50%);
+
+            font-size: clamp(42px, 6vw, 100px);
+            font-weight: 900;
+            letter-spacing: -5px;
+
+            color: rgba(255, 255, 255, 0.10);
+            white-space: nowrap;
+
+            pointer-events: none;
+        }
+
+        /* 하단 어두운 그라데이션 */
+		.tv-card::after {
+			content: '';
+
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+
+			background:
+				linear-gradient(
+					0deg,
+					rgba(0, 0, 0, 0.85) 0%,
+					rgba(0, 0, 0, 0.35) 35%,
+					rgba(0, 0, 0, 0.05) 75%,
+					transparent 100%
+				);
+
+			pointer-events: none;
+		}
+
+        /* 카테고리별 배경 */
+        .tv-card:nth-child(1) {
+            background:
+                radial-gradient(ellipse at 80% 20%, #a52b35, transparent 65%),
+                linear-gradient(135deg, #35151b, #171717);
+        }
+
+        .tv-card:nth-child(2) {
+            background:
+                radial-gradient(ellipse at 80% 20%, #365b85, transparent 65%),
+                linear-gradient(135deg, #17283d, #171717);
+        }
+
+        .tv-card:nth-child(3) {
+            background:
+                radial-gradient(ellipse at 80% 20%, #a36b2c, transparent 65%),
+                linear-gradient(135deg, #493019, #171717);
+        }
+
+        .tv-card:nth-child(4) {
+            background:
+                radial-gradient(ellipse at 80% 20%, #347b78, transparent 65%),
+                linear-gradient(135deg, #153a39, #171717);
+        }
+
+        .tv-card:nth-child(5) {
+            background:
+                radial-gradient(ellipse at 80% 20%, #7652a0, transparent 65%),
+                linear-gradient(135deg, #30203e, #171717);
+        }
+
+        .tv-card:nth-child(6) {
+            background:
+                radial-gradient(ellipse at 80% 20%, #376d9a, transparent 65%),
+                linear-gradient(135deg, #172d43, #171717);
+        }
+
+        .tv-card:nth-child(7) {
+            background:
+                radial-gradient(ellipse at 80% 20%, #a04b65, transparent 65%),
+                linear-gradient(135deg, #401d2c, #171717);
+        }
+
+        .tv-card:nth-child(8) {
+            background:
+                radial-gradient(ellipse at 80% 20%, #7352a5, transparent 65%),
+                linear-gradient(135deg, #2b2044, #171717);
+        }
+
+
+
+        /* 카드 제목 */
+		.tv-card-title {
+			position: relative;
+			z-index: 1;
+
+			font-size: clamp(18px, 2vw, 30px);
+			font-weight: 800;
+			letter-spacing: -1px;
+
+			color: #fff;
+			word-break: keep-all;
+
+			/* 글자 시인성 강화 */
+			text-shadow:
+				0 2px 4px rgba(0, 0, 0, 0.9),
+				0 4px 10px rgba(0, 0, 0, 0.65),
+				0 0 2px rgba(0, 0, 0, 1);
+		}
+
+        /* 카드 하단 장식선 */
+        .tv-card-line {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+
+            width: 36px;
+            height: 4px;
+
+            background: #E50914;
+        }
+
+        /* =====================================
+           기존 포커스 효과 유지
+        ===================================== */
+
+        .tv-card:focus {
+            transform: scale(1.05) translateZ(0);
+            background-color: #3a3a3a;
+        }
+
+        .tv-card:hover {
+            transform: none;
+        }
+    `;
+
+    document.head.appendChild(style);
 	
-	*/
+	
+	
+// ==========================================
+// TMDB 카테고리별 배경 이미지
+// ==========================================
+
+async function loadCardBackgrounds() {
+
+    const cards = document.querySelectorAll('.tv-card');
+
+	const categories = [
+		// 1. 한국 영화
+		{
+			type: 'movie',
+			params: {
+				with_origin_country: 'KR',
+				sort_by: 'popularity.desc'
+			}
+		},
+
+		// 2. 한국 드라마
+		{
+			type: 'tv',
+			params: {
+				with_origin_country: 'KR',
+				with_genres: '18',
+				sort_by: 'popularity.desc'
+			}
+		},
+
+		// 3. 한국 예능
+		{
+			type: 'tv',
+			params: {
+				with_origin_country: 'KR',
+				with_genres: '10764|10767',
+				sort_by: 'popularity.desc'
+			}
+		},
+
+		// 4. 한국 시사·다큐
+		{
+			type: 'tv',
+			params: {
+				with_origin_country: 'KR',
+				with_genres: '10763|99',
+				sort_by: 'popularity.desc'
+			}
+		},
+
+		// 5. 외국 영화
+		{
+			type: 'movie',
+			params: {
+				without_origin_country: 'KR',
+				sort_by: 'popularity.desc'
+			}
+		},
+
+		// 6. 외국 드라마
+		{
+			type: 'tv',
+			params: {
+				without_origin_country: 'KR',
+				with_genres: '18',
+				sort_by: 'popularity.desc'
+			}
+		},
+
+		// 7. 외국 예능·시사
+		{
+			type: 'tv',
+			params: {
+				without_origin_country: 'KR',
+				with_genres: '10763|99',
+				sort_by: 'popularity.desc'
+			}
+		},
+
+		// 8. 외국 애니메이션
+		{
+			type: 'movie',
+			params: {
+				with_genres: '16',
+				without_origin_country: 'KR',
+				sort_by: 'popularity.desc'
+			}
+		}
+	];
+    const requests = categories.map(async (category, index) => {
+
+        try {
+
+            const params = new URLSearchParams({
+                api_key: TMDB_API_KEY,
+                language: 'ko-KR',
+                page: '1',
+                ...category.params
+            });
+
+            const url =
+                `https://api.themoviedb.org/3/discover/${category.type}?${params}`;
+
+            const response = await fetch(url);
+
+            if (!response.ok) {
+                throw new Error(`TMDB HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+
+            const item = data.results?.find(result =>
+                result.backdrop_path &&
+                (!category.filter || category.filter(result))
+            );
+
+            if (!item) return;
+
+            const imageUrl =
+                TMDB_IMAGE_BASE + item.backdrop_path;
+
+            const image = new Image();
+
+            image.onload = () => {
+
+                const card = cards[index];
+
+                if (!card) return;
+
+                card.style.backgroundImage =
+                    `url("${imageUrl}")`;
+
+                card.style.backgroundSize = 'cover';
+                card.style.backgroundPosition = 'center';
+            };
+
+            image.src = imageUrl;
+
+        } catch (error) {
+
+            console.warn(
+                `[TMDB] ${names[index]} 배경 이미지 로딩 실패`,
+                error
+            );
+
+        }
+
+    });
+
+    await Promise.all(requests);
+}
+	
+	
+// ==========================================
+// UI 효과음
+// ==========================================
+
+// ==========================================
+// UI 효과음 - 빠른 반응 버전
+// ==========================================
+// ==========================================
+// Netflix 스타일 UI 효과음
+// ==========================================
+
+const UISound = (() => {
+
+    const AudioContextClass =
+        window.AudioContext || window.webkitAudioContext;
+
+    let audioContext = null;
+
+    function init() {
+        if (!audioContext && AudioContextClass) {
+            audioContext = new AudioContextClass({
+                latencyHint: 'interactive'
+            });
+        }
+
+        if (audioContext?.state === 'suspended') {
+            audioContext.resume();
+        }
+    }
+
+    // 짧은 고음 클릭음
+    function click(freq, duration, volume) {
+        if (!audioContext || audioContext.state !== 'running') return;
+
+        const now = audioContext.currentTime;
+
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+
+        osc.type = 'sine';
+
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(
+            freq * 0.72,
+            now + duration
+        );
+
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(
+            0.001,
+            now + duration
+        );
+
+        osc.connect(gain);
+        gain.connect(audioContext.destination);
+
+        osc.start(now);
+        osc.stop(now + duration);
+    }
+
+    // 포커스 이동
+    function move() {
+        click(1250, 0.035, 0.035);
+    }
+
+    // 콘텐츠 선택
+    function select() {
+        click(900, 0.045, 0.045);
+
+        setTimeout(() => {
+            click(1350, 0.055, 0.035);
+        }, 35);
+    }
+
+    return {
+        init,
+        move,
+        select
+    };
 
 })();
-//Monkey 지원 웹브라우저
-(function() {
-  if (!isWebBrowser) return;
 
-  const TMDB_API_KEY = '8c0ffa89de81017aeee4dba11012b5d6';
-  const input = document.querySelector('#sch_stx');
-  const searchWrap = document.querySelector('.search_wrap')
+function createLayout() {
+    const fragment = document.createDocumentFragment();
 
-  if (!input) {
-      console.log("[Autocomplete] 검색창(#sch_stx) 없음");
-      return;
-  }
+    const container = document.createElement('div');
+    container.className = 'tv-container';
 
-  if (!searchWrap) {
-      console.log("[Autocomplete] 검색창(#sch_stx) 없음");
-      return;
-  }
+    const grid = document.createElement('div');
+    grid.className = 'tv-grid';
 
-  // 검색창의 부모 요소에 컨테이너 추가
-  //const parent = input.parentElement || document.body;
-  const parent = searchWrap.parentElement || document.body;
-  const container = document.createElement('div');
-  container.id = "autocomplete_parent"
-  container.style.position = 'fixed';  // fixed로 변경
-  container.style.background = '#000000';
-  container.style.border = '1px solid #ccc';
-  container.style.maxHeight = '250px';
-  container.style.overflowY = 'auto';
-  container.style.zIndex = '999999';   // 최상단
-  container.style.display = 'none';
-  container.style.fontSize = '14px';
-  container.style.boxSizing = 'border-box';
-  container.style.padding = '0';
-  container.style.margin = '0';
-  container.setAttribute('tabindex', '-1');
-  container.style.pointerEvents = 'none';
+    let firstCard = null;
 
-  parent.appendChild(container);
+    for (let i = 0; i < names.length; i++) {
+        const card = document.createElement('div');
 
-  let suggestions = [];
-  let currentIndex = -1;
+        card.className = 'tv-card';
+        card.tabIndex = 0;
+        card.dataset.mark = marks[i];
 
-  // 위치 업데이트 (fixed 기준 → 화면상의 절대 좌표)
-  function updatePosition() {
-      const rect = input.getBoundingClientRect();
-      container.style.left = rect.left + 'px';
-      container.style.top = (rect.bottom) + 'px';
-      container.style.width = rect.width + 'px';
-  }
+        const title = document.createElement('span');
+        title.className = 'tv-card-title';
+        title.textContent = names[i];
 
-  // DOM 렌더 완료 후 위치 정확히 계산
-  setTimeout(updatePosition, 300);
-  window.addEventListener('resize', updatePosition);
-  window.addEventListener('scroll', updatePosition);
+        const line = document.createElement('span');
+        line.className = 'tv-card-line';
 
+        card.append(title, line);
 
-  // TMDB 검색 함수
-  function fetchTMDB(query) {
-      if (!query) {
-          container.style.display = 'none';
-          return;
-      }
+        if (i === 0) {
+            firstCard = card;
+        }
 
-      GM_xmlhttpRequest({
-          method: 'GET',
-          url: `https://api.themoviedb.org/3/search/multi?api_key=${TMDB_API_KEY}&language=ko-KR&query=${encodeURIComponent(query)}`,
-          onload: function(res) {
-              const data = JSON.parse(res.responseText);
-              suggestions = (data.results || [])
-                  .filter(item => item.media_type === 'movie' || item.media_type === 'tv')
-                  .slice(0, 10);
+        card.addEventListener('click', () => {
+            UISound.select();
+            location.href = links[i];
+        });
 
-              renderSuggestions();
-          }
-      });
-  }
+        grid.appendChild(card);
+    }
 
-  // 자동완성 리스트 렌더링
-  function renderSuggestions() {
-      container.innerHTML = '';
-      currentIndex = -1;
+    container.appendChild(grid);
+    fragment.appendChild(container);
 
-      if (suggestions.length === 0) {
-          container.style.display = 'none';
-          return;
-      }
+    document.body.appendChild(fragment);
 
-      suggestions.forEach((item, idx) => {
-          const row = document.createElement('div');
-          row.className = "autocomplete_child";
-          row.textContent = item.title || item.name;
-          row.style.padding = '8px 10px';
-          row.style.cursor = 'pointer';
-          row.style.background = '#111111';
-          row.setAttribute('tabindex', '0');
+    // 첫 번째 카드 포커스
+    if (firstCard) {
+        requestAnimationFrame(() => {
+            firstCard.focus({
+                preventScroll: true
+            });
+        });
+    }
 
-          row.addEventListener('mouseenter', () => highlight(idx));
-          row.addEventListener('mouseleave', () => unhighlight(idx));
-          row.addEventListener('click', () => {
-              input.value = item.title || item.name;
-              container.style.display = 'none';
-          });
+    // 키 입력 시 효과음 및 오디오 활성화
+    let lastFocusedCard = null;
 
-          container.appendChild(row);
-      });
+    document.addEventListener('keydown', (event) => {
 
-      updatePosition(); // 위치 재확인
-      container.style.display = 'block'; // 강제 표시
-  }
+        const active = document.activeElement;
 
-  function highlight(idx) {
-      [...container.children].forEach((row, i) => {
-          row.style.background = i === idx ? '#552E00' : '#000000';
-      });
-      currentIndex = idx;
-  }
+        // 방향키 입력
+        const isNavigationKey = [
+            'ArrowUp',
+            'ArrowDown',
+            'ArrowLeft',
+            'ArrowRight'
+        ].includes(event.key);
 
-  function unhighlight(idx) {
-      container.children[idx].style.background = '#000000';
-  }
+        if (!isNavigationKey) return;
 
+        // 첫 키 입력에서 오디오 활성화
+        UISound.init();
 
+        // 실제 포커스가 변경된 경우에만 소리 재생
+        if (
+            active &&
+            active.classList.contains('tv-card') &&
+            active !== lastFocusedCard
+        ) {
+            UISound.move();
+        }
 
-  input.addEventListener('keyup', (e) => {
-      const key = e.key;
-      fetchTMDB(input.value);
-  });
+        lastFocusedCard = active;
+    }, true);
+}
+	createLayout();
 
-
-
-  // 외부 클릭 시 닫기
-  document.addEventListener('mousedown', (e) => {
-      if (!container.contains(e.target) && e.target !== input) {
-          container.style.display = 'none';
-      }
-  });
-
-
-
-
+	// 카드 생성 후 배경 이미지 로딩
+	loadCardBackgrounds();
 
 })();
-// ==============================================================================================================
-// ==============================================================================================================
+////탐색 (카테고리별) 페이지
 
-
-//재생 페이지 진입시 비디오 영역, 재생 버튼 숨기고, 로드 완료되면 표시: TV(O)::Phone(O)::Web(X)
+////재생 페이지
+//////재생 페이지 진입시 비디오 영역, 재생 버튼 숨기고, 로드 완료되면 표시: TV(O)::Phone(O)::Web(X)
 (function() {
 	if (!isRunningOnTv) return;//TV가 아니면 숨기지 않음
 	if (pageNumber < 2) return;//재생페이지가 아니면 숨기지 않음
@@ -828,6 +1850,7 @@ if (searchLayer) {
 			
 			//버튼에 포커스 효과 부여하기
 			playButton.dispatchEvent(new FocusEvent('focusin', {bubbles: true})
+
 );
 			
 			//clearInterval(interval);
@@ -846,272 +1869,8 @@ if (searchLayer) {
 		}		
 	});
 })();
-//비디오 플레이어의 워터마크 사용 여부 판단
-(function () {
 
-	if (pageNumber < 2) return;//재생페이지가 아니면 사용하지 않음
-    // 등록일 체크
-    const text = document.querySelector('.profile_info_ct li')?.textContent || '';
 
-    const match = text.match(/(\d{4})\.(\d{2})\.(\d{2})/);
-
-    if (!match) {
-        console.log('등록된 날짜를 찾을 수 없음');
-        return;
-    }
-
-    const dateNum = Number(`${match[1]}${match[2]}${match[3]}`);
-
-    if (dateNum <= 20260203) {
-        console.log('조건 불일치');
-        return;
-    }
-
-    console.log('조건 일치');
-
-    const iframe = document.getElementById('view_iframe');
-
-    if (!iframe) {
-        console.log('iframe 없음');
-        return;
-    }
-
-    // 반복 전송 시작
-    const interval = setInterval(() => {
-        //console.log('STOP_WATERMARK_BLUR 전송');
-        iframe.contentWindow?.postMessage(
-            {
-                type: 'STOP_WATERMARK_BLUR'
-            },
-            '*'
-        );
-
-    }, 500);
-
-    // 자식 ACK 수신
-    window.addEventListener('message', (event) => {
-
-        console.log('부모 message 수신:', event.data);
-
-        if (event.data?.type === 'STOP_WATERMARK_BLUR_ACK') {
-
-            console.log('ACK 수신 → 반복 중지');
-
-            clearInterval(interval);
-        }
-
-    });
-
-})();
-// 메인 페이지 재구성: TV(O)::Phone(X)::Web(X)
-(function () {
-    'use strict';
-
-    if (pageNumber !== 0) return;
-    if (!isRunningOnTv) return;
-
-    const links = [
-        '/browse/kor_movie',
-        '/browse/drama',
-        '/browse/ent',
-        '/browse/sisa',
-
-        '/browse/movie',
-        '/browse/world',
-        '/browse/ott_ent',
-        '/browse/animation'
-    ];
-
-    const names = [
-        '영화',
-        '드라마',
-        '예능',
-        '시사',
-
-        '외국 영화',
-        '외국 드라마',
-        '외국 예능/시사',
-        '애니메이션'
-    ];
-
-    // 기존 레이아웃 제거
-    const bodyWrap = document.getElementById('body_wrap');
-    if (bodyWrap) bodyWrap.remove();
-
-    // 기존 TV 레이아웃 제거
-    const oldContainer = document.querySelector('.tv-container');
-    if (oldContainer) oldContainer.remove();
-
-
-    // 스타일 주입
-    const style = document.createElement('style');
-
-    style.textContent = `
-        html,
-        body {
-            margin: 0 !important;
-            padding: 0 !important;
-
-            width: 100% !important;
-            height: 100% !important;
-
-            overflow: hidden !important;
-
-            background: #141414 !important;
-        }
-
-
-        .tv-container {
-            position: fixed;
-            inset: 0;
-
-            width: 100vw;
-            height: 100vh;
-
-            background: #141414;
-
-            display: flex;
-            align-items: center;
-            justify-content: center;
-
-            z-index: 999999;
-        }
-
-
-        .tv-grid {
-            display: grid;
-
-            /* 가로 4개 × 세로 2줄 */
-            grid-template-columns: repeat(4, 1fr);
-            grid-template-rows: repeat(2, 1fr);
-
-            gap: 12px;
-
-            width: 92%;
-            max-width: 1600px;
-
-            /* 2줄 전체 높이 */
-            height: 70%;
-        }
-
-
-        .tv-card {
-            white-space: pre-line;
-
-            min-width: 0;
-            min-height: 0;
-
-            border-radius: 12px;
-
-            background: #2a2a2a;
-
-            display: flex;
-            align-items: center;
-            justify-content: center;
-
-            font-size: 24px;
-            font-weight: 700;
-
-            color: #ffffff;
-
-            cursor: pointer;
-            user-select: none;
-
-            text-align: center;
-
-            outline: none;
-
-            transform: translateZ(0);
-
-            transition:
-                transform 0.06s linear,
-                background-color 0.06s linear;
-
-            will-change: transform;
-        }
-
-
-        .tv-card:focus {
-            transform: scale(1.05) translateZ(0);
-            background: #3a3a3a;
-        }
-
-
-        /* TV에서는 hover 효과 제거 */
-        .tv-card:hover {
-            transform: none;
-        }
-    `;
-
-    document.head.appendChild(style);
-
-
-    function createLayout() {
-
-        const fragment = document.createDocumentFragment();
-
-        const container = document.createElement('div');
-        container.className = 'tv-container';
-
-        const grid = document.createElement('div');
-        grid.className = 'tv-grid';
-
-        let firstCard = null;
-
-
-        for (let i = 0; i < names.length; i++) {
-
-            const card = document.createElement('div');
-
-            card.className = 'tv-card';
-            card.tabIndex = 0;
-
-            card.textContent = names[i];
-
-
-            if (i === 0) {
-                firstCard = card;
-            }
-
-
-            card.addEventListener('click', () => {
-
-                location.href =
-                    links[i];
-
-            });
-
-
-            grid.appendChild(card);
-        }
-
-
-        container.appendChild(grid);
-        fragment.appendChild(container);
-
-
-        // DOM 삽입
-        document.body.appendChild(fragment);
-
-
-        // 첫 번째 카드 포커스
-        if (firstCard) {
-
-            requestAnimationFrame(() => {
-
-                firstCard.focus({
-                    preventScroll: true
-                });
-
-            });
-
-        }
-    }
-
-
-    createLayout();
-
-})();
 //개발자 도구 차단 스크립트 무효화
 (function () {
 
@@ -1138,6 +1897,96 @@ if (searchLayer) {
 	});
 	removeDisableDevtool();
 })();
+
+
+
+
+
+// 특수 포커스 효과 - 성능 최적화
+(function () {
+    'use strict';
+
+    if (!isRunningOnTv) return;
+
+    const STYLE_ID = 'tv-special-focus-style';
+
+    // 중복 스타일 방지
+    if (document.getElementById(STYLE_ID)) return;
+
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+
+    style.textContent = `
+        /* 기본 포커스 효과 */
+        :focus:not(body):not([tabindex="-1"]):not(.poster-card) {
+            z-index: 9999 !important;
+
+            background-color: #552E00 !important;
+
+            outline: 4px solid #FFD700 !important;
+            outline-offset: 0 !important;
+
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+
+            /* 불필요한 애니메이션 제거 */
+            transition: none !important;
+        }
+
+        /* iframe 포커스 효과 제외 */
+        iframe:focus {
+            outline: none !important;
+            box-shadow: none !important;
+        }
+
+        /* 포스터 카드 포커스 효과 제외 */
+        .poster-card:focus {
+            outline: none !important;
+            box-shadow: none !important;
+        }
+    `;
+
+    document.head.appendChild(style);
+
+})();
+// 포커스 요소를 화면 세로 중앙으로 이동
+(function () {
+    'use strict';
+
+    let scrollTimer = null;
+
+    document.addEventListener('focusin', (e) => {
+
+        const target = e.target;
+
+        if (!(target instanceof HTMLElement)) return;
+
+        // 검색창 관련 요소는 제외하고 싶다면 사용
+        // if (target.closest('#userscript-search, #userscript-autocomplete')) return;
+
+        clearTimeout(scrollTimer);
+
+        scrollTimer = setTimeout(() => {
+
+            const rect = target.getBoundingClientRect();
+
+            // 요소의 중앙과 화면의 중앙 차이
+            const offset =
+                rect.top + rect.height / 2 - window.innerHeight / 2;
+
+            // 중앙으로 이동
+            window.scrollBy({
+                top: offset,
+                behavior: 'smooth'
+            });
+
+        }, 50);
+
+    }, true);
+
+})();
+
+
 
 // 후후티비 레이아웃 변경
 (function () {
@@ -1181,13 +2030,22 @@ if (searchLayer) {
                재생 페이지
             ========================================== */
 			
+			iframe#hhplayer:focus:fullscreen,
+			iframe#hhplayer:focus:-webkit-full-screen {
+				outline: none !important;
+				border: none !important;
+				box-shadow: none !important;
+			}
+			
+	
+			
 			/* iframe의 시각적인 테두리와 흔적 제거 */
 			.watch-page iframe {
 				border: none !important;
 				outline: none !important;
 				box-shadow: none !important;
 				background: transparent !important;
-}
+			}
 			
 			/* watch-info 내부 모든 글씨 흰색 */
 			.watch-info,
@@ -1463,6 +2321,10 @@ if (searchLayer) {
 
             thisEpisodeTitle =
                 watchH1.textContent;
+				
+				
+				
+				
         }
 
 
@@ -1511,506 +2373,11 @@ if (searchLayer) {
 
 })();
 
-// 특수 포커스 효과
-(function () {
 
-    if (!isRunningOnTv) return;
 
 
-    // ==============================
-    // 기본 포커스 스타일
-    // ==============================
-    const style = document.createElement('style');
 
-
-    style.innerHTML = `
-        :focus:not(body):not([tabindex="-1"]) {
-            z-index: 9999 !important;
-
-            background-color: #552E00 !important;
-
-            outline: 4px solid #FFD700 !important;
-            outline-offset: 0 !important;
-
-            box-shadow:
-                0 0 0 400px #552E00 inset,
-                0 0 400px rgba(255, 215, 0, 1) !important;
-
-            transition:
-                outline-color 0.2s,
-                box-shadow 0.2s;
-        }
-    `;
-
-
-    document.head.appendChild(style);
-
-
-    // ==============================
-    // 현재 오버레이
-    // ==============================
-    let focusOverlay = null;
-    let currentTarget = null;
-
-
-    // ==============================
-    // 오버레이 및 원본 복원
-    // ==============================
-    function clearFocusOverlay() {
-
-        if (focusOverlay) {
-
-            focusOverlay.remove();
-            focusOverlay = null;
-
-        }
-
-
-        if (currentTarget) {
-
-            currentTarget.style.opacity = '';
-            currentTarget = null;
-
-        }
-
-    }
-
-
-    // ==============================
-    // 포커스 획득
-    // ==============================
-    document.addEventListener('focusin', (e) => {
-
-        const target = e.target;
-
-
-        // ==============================
-        // 제외 대상
-        // ==============================
-        if (
-            !target ||
-            target === document.body ||
-            target.closest('.poster-card') ||
-            target.tagName === 'IFRAME'
-        ) {
-
-            // 기존 오버레이 제거 및 원본 복원
-            clearFocusOverlay();
-
-            return;
-
-        }
-
-
-        // ==============================
-        // 이전 오버레이 제거
-        // ==============================
-        clearFocusOverlay();
-
-
-        currentTarget = target;
-
-
-        // ==============================
-        // 위치와 크기
-        // ==============================
-        const rect =
-            target.getBoundingClientRect();
-
-
-        // 크기가 없는 요소는 무시
-        if (
-            rect.width <= 0 ||
-            rect.height <= 0
-        ) {
-
-            currentTarget = null;
-
-            return;
-
-        }
-
-
-        // ==============================
-        // 원본 요소 숨김
-        // ==============================
-        target.style.opacity = '0';
-
-
-        // ==============================
-        // Overlay 생성
-        // ==============================
-        focusOverlay =
-            document.createElement('div');
-
-
-        focusOverlay.id =
-            'tv-focus-overlay';
-
-
-        // ==============================
-        // 원본 텍스트 복사
-        //
-        // .episode-item의 경우
-        // strong에 있는 회차 번호만 사용
-        // span에 있는 날짜는 제외
-        // ==============================
-        if (target.classList.contains('episode-item')) {
-
-            const strong =
-                target.querySelector('strong');
-
-
-            focusOverlay.textContent =
-                strong
-                    ? strong.textContent.trim()
-                    : '';
-
-        } else {
-
-            focusOverlay.textContent =
-                target.textContent.trim();
-
-        }
-
-
-        // ==============================
-        // Overlay 기본 스타일
-        // ==============================
-        Object.assign(
-            focusOverlay.style,
-            {
-
-                position: 'absolute',
-
-                top:
-                    `${rect.top + window.scrollY}px`,
-
-                left:
-                    `${rect.left + window.scrollX}px`,
-
-                width:
-                    `${rect.width}px`,
-
-                height:
-                    `${rect.height}px`,
-
-                boxSizing:
-                    'border-box',
-
-                background:
-                    '#552E00',
-
-                display:
-                    'flex',
-
-                alignItems:
-                    'center',
-
-                justifyContent:
-                    'center',
-
-                padding:
-                    '4px 10px',
-
-                zIndex:
-                    '2147483647',
-
-                pointerEvents:
-                    'none',
-
-                fontWeight:
-                    'bold',
-
-                outline:
-                    '4px solid #FFD700',
-
-                outlineOffset:
-                    '0',
-
-                boxShadow: `
-                    0 0 0 400px #552E00 inset,
-                    0 0 400px rgba(255, 215, 0, 1)
-                `,
-
-                transition: `
-                    width 0.22s cubic-bezier(0.2, 0, 0.38, 0.9),
-                    height 0.22s cubic-bezier(0.2, 0, 0.38, 0.9),
-                    box-shadow 0.2s
-                `
-            }
-        );
-
-
-        // ==============================
-        // 원본 글꼴 스타일 복사
-        // ==============================
-        let cs;
-
-
-        if (target.classList.contains('episode-item')) {
-
-            const strong =
-                target.querySelector('strong');
-
-
-            if (strong) {
-
-                cs = window.getComputedStyle(strong);
-
-            } else {
-
-                cs = window.getComputedStyle(target);
-
-            }
-
-        } else {
-
-            cs = window.getComputedStyle(target);
-
-        }
-
-
-        focusOverlay.style.fontSize = cs.fontSize;
-        focusOverlay.style.fontFamily = cs.fontFamily;
-        focusOverlay.style.fontWeight = cs.fontWeight;
-
-
-        // ==============================
-        // 글자색은 무조건 흰색
-        // ==============================
-        focusOverlay.style.setProperty(
-            'color',
-            '#FFFFFF',
-            'important'
-        );
-
-
-        focusOverlay.style.setProperty(
-            '-webkit-text-fill-color',
-            '#FFFFFF',
-            'important'
-        );
-
-
-        // ==============================
-        // 화면에 추가
-        // ==============================
-        document.body.appendChild(
-            focusOverlay
-        );
-
-    });
-
-
-    // ==============================
-    // 포커스 해제
-    // ==============================
-    document.addEventListener('focusout', (e) => {
-
-        const target = e.target;
-
-
-        // 현재 포커스 대상이 아니면 무시
-        if (target !== currentTarget) {
-            return;
-        }
-
-
-        // 원본 복원 및 오버레이 제거
-        clearFocusOverlay();
-
-    });
-
-})();
-// 검색창 추가
-(function () {
-    'use strict';
-
-    // Kotlin에서 호출
-    window.openSearch = function () {
-
-        // 이미 검색창이 열려 있으면 input에 포커스
-        if (document.getElementById('userscript-search')) {
-            document.getElementById('userscript-search-input')?.focus();
-            return;
-        }
-
-        // 검색창 CSS
-        const style = document.createElement('style');
-        style.id = 'userscript-search-style';
-
-        style.textContent = `
-            #userscript-search {
-                position: fixed;
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%);
-
-                display: flex;
-
-                padding: 20px;
-
-                background: #222;
-                border: 2px solid #555;
-                border-radius: 10px;
-
-                z-index: 999999;
-            }
-
-            #userscript-search-input {
-                width: 500px;
-                height: 60px;
-
-                padding: 0 15px;
-                box-sizing: border-box;
-
-                border: none;
-                border-radius: 5px;
-
-                background: #222 !important;
-                color: #fff !important;
-
-                font-size: 26px;
-                outline: none;
-
-                caret-color: #fff;
-            }
-
-            #userscript-search-input::placeholder {
-                color: #fff !important;
-                opacity: 0.6;
-            }
-
-            #userscript-search-input:focus {
-                outline: 3px solid #FFD700;
-            }
-        `;
-
-        document.head.appendChild(style);
-
-
-        // 검색창 생성
-        const searchBox = document.createElement('div');
-        searchBox.id = 'userscript-search';
-
-        searchBox.innerHTML = `
-            <input
-                id="userscript-search-input"
-                type="text"
-                placeholder="검색어를 입력하세요"
-                autocomplete="off"
-            >
-        `;
-
-        document.body.appendChild(searchBox);
-
-
-        const input =
-            document.getElementById(
-                'userscript-search-input'
-            );
-
-
-        // ============================================
-        // 검색
-        // ============================================
-
-        function search() {
-
-            const keyword =
-                input.value.trim();
-
-            if (!keyword) {
-
-                input.focus();
-
-                return;
-            }
-
-
-            const url =
-                mainUrl +'/search.php?q=' +
-                encodeURIComponent(keyword);
-
-
-            location.href = url;
-        }
-
-
-        // ============================================
-        // DPAD CENTER / Enter
-        // ============================================
-
-        input.addEventListener('keydown', (e) => {
-
-            const isSearchKey =
-                e.key === 'Enter' ||
-                e.code === 'Enter' ||
-                e.code === 'NumpadEnter' ||
-                e.key === 'Select' ||
-                e.keyCode === 23 ||   // DPAD CENTER
-                e.keyCode === 66;     // ENTER
-
-
-            if (isSearchKey) {
-
-                e.preventDefault();
-                e.stopPropagation();
-
-                search();
-
-                return;
-            }
-        });
-
-
-        // ============================================
-        // 입력값 확인
-        // ============================================
-
-        input.addEventListener('input', () => {
-
-            if (
-                typeof NativeApp !== 'undefined' &&
-                NativeApp.jsLog
-            ) {
-
-                NativeApp.jsLog(
-                    '검색 입력값: ' +
-                    input.value
-                );
-            }
-        });
-
-
-        // ============================================
-        // 검색창이 열리면 input 포커스
-        // ============================================
-
-        requestAnimationFrame(() => {
-
-            input.focus();
-
-        });
-    };
-
-})();
-//마무리 디버그
-(function () {
-	if (isWebBrowser) return;
-	NativeApp.jsLog("UserScript 로드 완료");
-	const now = performance.now();
-	NativeApp.jsLog(`경과 시간: ${now.toFixed(3)} ms`);
-})();
-
-
-
-
-
-
-
-
+// 후후티비 레이아웃 초기화
 (() => {
     'use strict';
 
@@ -2036,7 +2403,7 @@ if (searchLayer) {
             margin: 0 !important;
             padding: 0 !important;
             overflow-x: hidden !important;
-            background: #141414 !important;
+            background: #000000 !important;
         }
 
         /* =========================================
@@ -2045,9 +2412,7 @@ if (searchLayer) {
 
         .poster-grid.catalog-grid {
             display: grid !important;
-
             grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-
             gap: 28px 22px !important;
 
             width: 100% !important;
@@ -2092,7 +2457,6 @@ if (searchLayer) {
             border: none !important;
 
             text-decoration: none !important;
-
             cursor: pointer !important;
         }
 
@@ -2102,7 +2466,6 @@ if (searchLayer) {
 
         .poster-card > .poster-frame {
             display: block !important;
-
             position: relative !important;
 
             width: 100% !important;
@@ -2116,7 +2479,6 @@ if (searchLayer) {
             overflow: hidden !important;
 
             border-radius: 10px !important;
-
             background: #252525 !important;
 
             cursor: pointer !important;
@@ -2168,7 +2530,7 @@ if (searchLayer) {
         }
 
         .poster-card:hover .poster-frame > .play,
-        .poster-card:focus .poster-frame > .play {
+        .poster-card > .poster-frame:focus .play {
             opacity: 1 !important;
         }
 
@@ -2252,12 +2614,10 @@ if (searchLayer) {
         ${isTV ? `
             html,
             body {
-                background: #141414 !important;
+                background: #000000 !important;
             }
 
             .poster-grid.catalog-grid {
-                grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-
                 gap: 34px 28px !important;
 
                 width: 96% !important;
@@ -2281,50 +2641,71 @@ if (searchLayer) {
             }
 
             /* 리모컨 포커스 */
-            .poster-card:focus {
+
+            .poster-card > .poster-frame:focus {
                 z-index: 1000 !important;
+
                 outline: 4px solid #FFD700 !important;
                 outline-offset: 4px !important;
-                background: transparent !important;
-            }
 
-            .poster-card:focus > .poster-frame {
-                transform: scale(1.025);
-                box-shadow: 0 0 18px rgba(255, 215, 0, 0.35);
+                transform: scale(1.025) !important;
+
+                box-shadow:
+                    0 0 18px rgba(255, 215, 0, 0.35) !important;
             }
         ` : ''}
 
         /* =========================================
-           태블릿
+           화면 비율별 포스터 개수
         ========================================= */
 
-        @media (max-width: 900px) {
+        /* 세로형 화면: 2개 */
+        @media (max-aspect-ratio: 4/5) {
             .poster-grid.catalog-grid {
-                grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-                gap: 20px 14px !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
             }
         }
 
-        /* =========================================
-           모바일
-        ========================================= */
-
-        @media (max-width: 600px) {
+        /* 정사각형에 가까운 화면: 3개 */
+        @media (min-aspect-ratio: 4/5) and (max-aspect-ratio: 5/4) {
             .poster-grid.catalog-grid {
-                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                gap: 18px 12px !important;
-                padding: 0 12px 30px !important;
+                grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
             }
+        }
 
-            .poster-card .poster-info > strong {
-                font-size: 14px !important;
-            }
-
-            .poster-card .poster-info > span {
-                font-size: 11px !important;
+        /* 가로형 화면: 4개 */
+        @media (min-aspect-ratio: 5/4) {
+            .poster-grid.catalog-grid {
+                grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
             }
         }
     `;
+
+    // ==========================================
+    // 포커스 설정
+    // ==========================================
+
+    function updatePosterFocus() {
+        const cards = document.querySelectorAll(
+            '.poster-grid.catalog-grid > .poster-card'
+        );
+
+        cards.forEach(card => {
+            // 부모 카드 포커스 제외
+            card.setAttribute('tabindex', '-1');
+
+            // 포스터 링크만 포커스 허용
+            const frame = card.querySelector('.poster-frame');
+
+            if (frame) {
+                frame.setAttribute('tabindex', '0');
+            }
+        });
+    }
+
+    // ==========================================
+    // 스타일 적용
+    // ==========================================
 
     function installStyle() {
         if (!document.head) return;
@@ -2338,34 +2719,56 @@ if (searchLayer) {
         }
 
         style.textContent = css;
+
+        updatePosterFocus();
+    }
+
+    // ==========================================
+    // 동적으로 추가되는 카드 감지
+    // ==========================================
+
+    function observeCards() {
+        const observer = new MutationObserver(() => {
+            updatePosterFocus();
+        });
+
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true
+        });
+    }
+
+    // ==========================================
+    // 실행
+    // ==========================================
+
+    function init() {
+        installStyle();
+        observeCards();
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', installStyle);
+        document.addEventListener('DOMContentLoaded', init, {
+            once: true
+        });
     } else {
-        installStyle();
+        init();
     }
 
 })();
 
 
 
-
-
-/*
-TMDB 포스터 검색
-8c0ffa89de81017aeee4dba11012b5d6'
-*/
-
-
-
+// TMDB 포스터 검색
 (() => {
+
+    'use strict';
 
     // ==========================================
     // URL 검사
     // ==========================================
 
-    if (!location.href.includes('browse')) {
+    if (!location.href.includes('browse') && !location.href.includes('search')) {
         NativeApp.jsLog("선택 페이지가 아니라서 포스터 검색을 실행하지 않음");
         return;
     }
@@ -2373,22 +2776,19 @@ TMDB 포스터 검색
     // ==========================================
     // 설정
     // ==========================================
-
-    const TMDB_API_KEY = '8c0ffa89de81017aeee4dba11012b5d6';
-
-    const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w500';
-
+    const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w342';
     const GRID_SELECTOR = '.poster-grid.catalog-grid';
     const CARD_SELECTOR = '.poster-card';
     const IMAGE_SELECTOR = '.poster-frame img';
-
-    const REQUEST_DELAY = 300;
+    const REQUEST_DELAY = 100;
 
     // ==========================================
     // 상태 관리
     // ==========================================
 
     const searchCache = new Map();
+    const titleSearchCache = new Map();
+
     const inProgress = new WeakSet();
     const replaced = new WeakSet();
     const failedImages = new WeakSet();
@@ -2403,6 +2803,7 @@ TMDB 포스터 검색
     // ==========================================
 
     function getTitle(card, img) {
+
         const titleElement = card.querySelector(
             '.poster-info strong, .poster-info .title, .poster-title'
         );
@@ -2421,11 +2822,11 @@ TMDB 포스터 검색
     // ==========================================
 
     function showTitleFallback(card, img, title) {
+
         const frame = img.closest('.poster-frame');
 
         if (!frame) return;
 
-        // 이미 대체 표시가 있다면 중복 생성하지 않음
         if (frame.querySelector('.tmdb-title-fallback')) return;
 
         const placeholder = document.createElement('div');
@@ -2434,32 +2835,39 @@ TMDB 포스터 검색
         placeholder.textContent = title;
 
         Object.assign(placeholder.style, {
+
             position: 'absolute',
             inset: '0',
+
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
+
             padding: '15px',
             boxSizing: 'border-box',
+
             background: '#242424',
             color: '#ffffff',
+
             fontSize: 'clamp(18px, 2.5vw, 30px)',
             fontWeight: 'bold',
+
             textAlign: 'center',
             lineHeight: '1.5',
+
             wordBreak: 'keep-all',
             overflowWrap: 'anywhere',
+
             zIndex: '2'
+
         });
 
-        // 포스터 영역을 기준 위치로 설정
         if (getComputedStyle(frame).position === 'static') {
             frame.style.position = 'relative';
         }
 
         frame.style.overflow = 'hidden';
 
-        // 깨진 이미지 아이콘 및 alt 텍스트 숨기기
         img.style.display = 'none';
 
         frame.appendChild(placeholder);
@@ -2472,9 +2880,11 @@ TMDB 포스터 검색
     // ==========================================
 
     function normalizeSearchTitles(title) {
+
         const candidates = [];
 
         function add(value) {
+
             value = value.trim().replace(/\s+/g, ' ');
 
             if (value && !candidates.includes(value)) {
@@ -2492,37 +2902,18 @@ TMDB 포스터 검색
 
         add(cleaned);
 
-        // 3. 하이픈이나 콜론 뒤의 부제 제거
+        // 3. 시즌 및 회차 번호 제거
         cleaned = cleaned
-            .replace(/\s*[-–—:：]\s*.*/, '')
+            .replace(/\s*(시즌|season)\s*\d+.*$/i, '')
+            .replace(/\s*\d+\s*회.*$/, '')
+            .replace(/\s*\d+\s*$/, '')
             .trim();
 
         add(cleaned);
 
-        // 4. 시즌 번호 제거
-        let noSeason = cleaned
-            .replace(/\s*(시즌|season)\s*\d+.*$/i, '')
-            .trim();
-
-        add(noSeason);
-
-        // 5. 회차 번호 제거
-        let noEpisode = noSeason
-            .replace(/\s*\d+\s*회.*$/, '')
-            .trim();
-
-        add(noEpisode);
-
-        // 6. 마지막 숫자 제거
-        let noNumber = noEpisode
-            .replace(/\s*\d+\s*$/, '')
-            .trim();
-
-        add(noNumber);
-
-        // 7. 숫자와 특수문자를 정리한 검색어
+        // 4. 특수문자 및 숫자 제거
         add(
-            noNumber
+            cleaned
                 .replace(/[0-9０-９]/g, '')
                 .replace(/[^\p{L}\p{N}\s]/gu, '')
                 .trim()
@@ -2532,17 +2923,20 @@ TMDB 포스터 검색
     }
 
     // ==========================================
-    // TMDB 검색
+    // TMDB 실제 검색
     // ==========================================
 
-    async function searchTMDB(title) {
+    async function searchTMDBInternal(title) {
+
         const candidates = normalizeSearchTitles(title);
 
         for (const query of candidates) {
+
             const key = query.toLowerCase();
 
-            // 캐시 확인
+            // 검색어 캐시 확인
             if (searchCache.has(key)) {
+
                 const cached = searchCache.get(key);
 
                 if (cached) {
@@ -2563,14 +2957,17 @@ TMDB 포스터 검색
             url.searchParams.set('include_adult', 'false');
 
             try {
+
                 console.log('[TMDB] 검색 요청:', query);
 
                 const response = await fetch(url);
 
                 if (!response.ok) {
+
                     throw new Error(
                         `HTTP ${response.status}: ${await response.text()}`
                     );
+
                 }
 
                 const data = await response.json();
@@ -2581,8 +2978,11 @@ TMDB 포스터 검색
                 );
 
                 if (results.length === 0) {
+
                     searchCache.set(key, null);
+
                     await sleep(REQUEST_DELAY);
+
                     continue;
                 }
 
@@ -2594,14 +2994,17 @@ TMDB 포스터 검색
                         .replace(/[^\p{L}\p{N}]/gu, '');
 
                 results.sort((a, b) => {
+
                     const aTitle = normalize(a.title || a.name);
                     const bTitle = normalize(b.title || b.name);
+
                     const normalizedQuery = normalize(query);
 
                     return (
                         Number(bTitle === normalizedQuery) -
                         Number(aTitle === normalizedQuery)
                     );
+
                 });
 
                 const result = results[0];
@@ -2619,9 +3022,9 @@ TMDB 포스터 검색
                 return result;
 
             } catch (error) {
+
                 console.error('[TMDB] API 오류:', query, error);
 
-                // API 오류는 검색 결과 없음으로 캐싱하지 않음
             }
 
             await sleep(REQUEST_DELAY);
@@ -2633,10 +3036,44 @@ TMDB 포스터 검색
     }
 
     // ==========================================
+    // 중복 검색 방지
+    // ==========================================
+
+    async function searchTMDB(title) {
+
+        const key = title.trim().toLowerCase();
+
+        // 이미 검색 중이거나 검색 완료된 제목이면 재사용
+        if (titleSearchCache.has(key)) {
+
+            console.log('[TMDB] 제목 캐시 사용:', title);
+
+            return titleSearchCache.get(key);
+        }
+
+        // 검색 Promise를 먼저 캐시에 저장
+        const promise = searchTMDBInternal(title);
+
+        titleSearchCache.set(key, promise);
+
+        try {
+
+            return await promise;
+
+        } catch (error) {
+
+            titleSearchCache.delete(key);
+
+            throw error;
+        }
+    }
+
+    // ==========================================
     // 포스터 이미지 교체
     // ==========================================
 
     async function replacePoster(card, img) {
+
         if (!img) return;
 
         if (
@@ -2652,56 +3089,73 @@ TMDB 포스터 검색
         const title = getTitle(card, img);
 
         if (!title) {
+
             console.warn('[TMDB] 작품 제목을 찾지 못함:', card);
+
             inProgress.delete(img);
+
             return;
         }
 
         console.log('[TMDB] 포스터 보정 시작:', title);
 
-        const result = await searchTMDB(title);
+        try {
 
-        // TMDB에서 포스터를 찾지 못한 경우
-        if (!result || !result.poster_path) {
+            const result = await searchTMDB(title);
 
-            showTitleFallback(card, img, title);
+            // TMDB에서 포스터를 찾지 못한 경우
+            if (!result || !result.poster_path) {
+
+                showTitleFallback(card, img, title);
+
+                inProgress.delete(img);
+                failedImages.add(img);
+
+                return;
+            }
+
+            const newImageUrl =
+                TMDB_IMAGE_BASE + result.poster_path;
+
+            const testImage = new Image();
+
+            testImage.onload = () => {
+
+                img.src = newImageUrl;
+
+                img.removeAttribute('srcset');
+
+                replaced.add(img);
+
+                inProgress.delete(img);
+
+                console.log('[TMDB] 포스터 교체 완료:', title);
+
+            };
+
+            testImage.onerror = () => {
+
+                console.warn(
+                    '[TMDB] 새 포스터 이미지 로딩 실패:',
+                    title,
+                    newImageUrl
+                );
+
+                showTitleFallback(card, img, title);
+
+                inProgress.delete(img);
+                failedImages.add(img);
+
+            };
+
+            testImage.src = newImageUrl;
+
+        } catch (error) {
+
+            console.error('[TMDB] 포스터 처리 오류:', title, error);
 
             inProgress.delete(img);
-            failedImages.add(img);
-
-            return;
         }
-
-        const newImageUrl =
-            TMDB_IMAGE_BASE + result.poster_path;
-
-        const testImage = new Image();
-
-        testImage.onload = () => {
-            img.src = newImageUrl;
-            img.removeAttribute('srcset');
-
-            replaced.add(img);
-            inProgress.delete(img);
-
-            console.log('[TMDB] 포스터 교체 완료:', title);
-        };
-
-        testImage.onerror = () => {
-            console.warn(
-                '[TMDB] 새 포스터 이미지 로딩 실패:',
-                title,
-                newImageUrl
-            );
-
-            // 새 포스터 이미지도 로딩에 실패하면 제목 표시
-            showTitleFallback(card, img, title);
-
-            inProgress.delete(img);
-            failedImages.add(img);
-        };
-
-        testImage.src = newImageUrl;
     }
 
     // ==========================================
@@ -2709,6 +3163,7 @@ TMDB 포스터 검색
     // ==========================================
 
     function isBrokenImage(img) {
+
         return img.complete && img.naturalWidth === 0;
     }
 
@@ -2717,9 +3172,11 @@ TMDB 포스터 검색
     // ==========================================
 
     function scanCards() {
+
         const grid = document.querySelector(GRID_SELECTOR);
 
         if (!grid) {
+
             console.warn(
                 '[TMDB] 포스터 그리드를 찾지 못함:',
                 GRID_SELECTOR
@@ -2747,10 +3204,12 @@ TMDB 포스터 검색
             }
 
             if (isBrokenImage(img)) {
+
                 console.warn('[TMDB] 깨진 이미지 발견:', img.src);
 
                 replacePoster(card, img);
             }
+
         });
     }
 
@@ -2763,6 +3222,7 @@ TMDB 포스터 검색
         const img = event.target;
 
         if (!(img instanceof HTMLImageElement)) return;
+
         if (!img.matches(IMAGE_SELECTOR)) return;
 
         const card = img.closest(CARD_SELECTOR);
@@ -2778,6 +3238,8 @@ TMDB 포스터 검색
     // ==========================================
     // 동적으로 추가되는 포스터 감지
     // ==========================================
+
+    let scanTimer = null;
 
     const observer = new MutationObserver(mutations => {
 
@@ -2797,7 +3259,9 @@ TMDB 포스터 검색
                     node.querySelector?.(GRID_SELECTOR) ||
                     node.querySelector?.(CARD_SELECTOR)
                 ) {
+
                     shouldScan = true;
+
                     break;
                 }
             }
@@ -2806,8 +3270,12 @@ TMDB 포스터 검색
         }
 
         if (shouldScan) {
-            setTimeout(scanCards, 300);
+
+            clearTimeout(scanTimer);
+
+            scanTimer = setTimeout(scanCards, 200);
         }
+
     });
 
     observer.observe(document.documentElement, {
@@ -2831,11 +3299,186 @@ TMDB 포스터 검색
     }
 
     if (document.readyState === 'complete') {
+
         initialize();
+
     } else {
+
         window.addEventListener('load', initialize, {
             once: true
         });
+
     }
 
+})();
+
+
+
+// ==========================================
+// 음성 검색
+// ==========================================
+
+// 음성인식 시작
+window.startVoiceSearch = function () {
+    NativeApp.startVoiceSearch();
+};
+
+// Kotlin에서 음성인식 결과 수신
+window.onVoiceRecognized = function (text) {
+
+    if (!text || !text.trim()) return;
+
+    const url = new URL(
+        'https://hoohootv3.org/search.php'
+    );
+
+    url.searchParams.set('q', text.trim());
+
+    location.href = url.toString();
+};
+
+
+
+
+// ==========================================
+// 재생 페이지 레이아웃
+// ==========================================
+
+
+// ==========================================
+// ==========================================
+
+
+// ==========================================
+// TMDB 백드롭을 플레이어 배경으로 적용
+// ==========================================
+
+
+/*
+(async function () {
+	
+	
+	
+    'use strict';
+
+    const player = document.querySelector('.bo_v_mov_overlay');
+
+    if (!player) {
+        return;
+    }
+
+    const title = "속풀이쇼 동치미"
+
+    const API_BASE = 'https://api.themoviedb.org/3';
+    const IMAGE_BASE = 'https://image.tmdb.org/t/p/w1280';
+
+    try {
+        // 영화와 TV 프로그램 동시 검색
+        const query = encodeURIComponent(title);
+
+        const [movieResponse, tvResponse] = await Promise.all([
+            fetch(
+                `${API_BASE}/search/movie?api_key=${TMDB_API_KEY}&query=${query}&language=ko-KR`
+            ),
+            fetch(
+                `${API_BASE}/search/tv?api_key=${TMDB_API_KEY}&query=${query}&language=ko-KR`
+            )
+        ]);
+
+        if (!movieResponse.ok || !tvResponse.ok) {
+            throw new Error('TMDB 검색 요청 실패');
+        }
+
+        const [movieData, tvData] = await Promise.all([
+            movieResponse.json(),
+            tvResponse.json()
+        ]);
+
+        const results = [
+            ...(movieData.results || []).map(item => ({
+                ...item,
+                media_type: 'movie'
+            })),
+            ...(tvData.results || []).map(item => ({
+                ...item,
+                media_type: 'tv'
+            }))
+        ];
+
+        if (!results.length) {
+            return;
+        }
+
+        // 제목 일치도 우선, 인기도는 보조 기준
+        function normalize(value) {
+            return value
+                .toLowerCase()
+                .replace(/[\s\W_]+/g, '');
+        }
+
+        const normalizedTitle = normalize(title);
+
+        results.sort((a, b) => {
+            const titleA = normalize(a.title || a.name || '');
+            const titleB = normalize(b.title || b.name || '');
+
+            const scoreA =
+                (titleA === normalizedTitle ? 100000 : 0) +
+                (titleA.includes(normalizedTitle) ? 10000 : 0) +
+                (a.backdrop_path ? 1000 : 0) +
+                (a.popularity || 0);
+
+            const scoreB =
+                (titleB === normalizedTitle ? 100000 : 0) +
+                (titleB.includes(normalizedTitle) ? 10000 : 0) +
+                (b.backdrop_path ? 1000 : 0) +
+                (b.popularity || 0);
+
+            return scoreB - scoreA;
+        });
+
+        const selected = results.find(item => item.backdrop_path);
+
+        if (!selected) {
+            console.log('[TMDB] 백드롭을 찾지 못했습니다:', title);
+            return;
+        }
+
+        const imageUrl = IMAGE_BASE + selected.backdrop_path;
+
+        // 배경 이미지 적용
+        player.style.backgroundImage = `
+            linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0.35),
+                rgba(0, 0, 0, 0.65)
+            ),
+            url("${imageUrl}")
+        `;
+
+        player.style.backgroundSize = 'cover';
+        player.style.backgroundPosition = 'center';
+        player.style.backgroundRepeat = 'no-repeat';
+
+        console.log(
+            '[TMDB] 백드롭 적용:',
+            selected.title || selected.name,
+            imageUrl
+        );
+
+    } catch (error) {
+        console.error('[TMDB Backdrop]', error);
+    }
+
+})();
+
+*/
+
+
+
+//마무리 디버그
+(function () {
+	if (isWebBrowser) return;
+	const now = performance.now();
+	NativeApp.jsLog(`[userscript.js] 스크립트 실행 완료, 경과 시간: ${now.toFixed(3)} ms`);
 })();

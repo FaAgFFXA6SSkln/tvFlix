@@ -1,6 +1,6 @@
 {
   "streamingHomeUrl": "https://hoohootv3.org",
-  "mainScriptVersion": "202612260000",
+  "mainScriptVersion": "202612270424",
   "mainScriptUrl": "https://raw.githubusercontent.com/FaAgFFXA6SSkln/tvFlix/refs/heads/main/userScript.js",
   "avoidUrl": "https://tvwiki.store/",
   "mainSiteDomain": "space",
@@ -29,7 +29,7 @@
 
     {
       "name": "player.js",
-      "version": "202612260001",
+      "version": "202612270424",
       "url": "https://raw.githubusercontent.com/FaAgFFXA6SSkln/tvFlix/refs/heads/main/player.js"
     }
 
