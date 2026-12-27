@@ -28,5 +28,3 @@ try:
 
 except requests.exceptions.RequestException as e:
     print("오류 발생:", repr(e))
-
-input("\n종료하려면 엔터를 누르세요.")
