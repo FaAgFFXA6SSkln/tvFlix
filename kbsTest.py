@@ -29,5 +29,3 @@ except requests.exceptions.RequestException as e:
 
 except (ValueError, KeyError) as e:
     print("데이터 처리 오류:", e)
-
-input("\n종료하려면 엔터를 누르세요.")
