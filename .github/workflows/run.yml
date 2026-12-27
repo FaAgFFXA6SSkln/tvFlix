@@ -23,3 +23,6 @@ jobs:
 
       - name: 리디렉션 확인
         run: python redirect.py
+
+      - name: 채널 테스트
+        run: python kbsText.py
